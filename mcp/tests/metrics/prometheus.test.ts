@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { Registry, collectDefaultMetrics, Histogram, Counter, Gauge } from 'prom-client';
+import { Registry, collectDefaultMetrics, Histogram, Counter } from 'prom-client';
 
 function createMetricsApp() {
     const register = new Registry();
@@ -22,58 +22,9 @@ function createMetricsApp() {
         registers: [register],
     });
 
-    const tokenVerificationDuration = new Histogram({
-        name: 'mcp_oauth_token_verification_duration_seconds',
-        help: 'Time to verify a JWT access token via JWKS',
-        labelNames: ['status'] as const,
-        buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1],
-        registers: [register],
-    });
-
-    const tokenVerificationTotal = new Counter({
-        name: 'mcp_oauth_token_verifications_total',
-        help: 'Total JWT verification attempts',
-        labelNames: ['status'] as const,
-        registers: [register],
-    });
-
-    const codeExchangeDuration = new Histogram({
-        name: 'mcp_oauth_code_exchange_duration_seconds',
-        help: 'Time to exchange an Auth0 authorization code for tokens',
-        labelNames: ['status'] as const,
-        buckets: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
-        registers: [register],
-    });
-
-    const orgResolutionDuration = new Histogram({
-        name: 'mcp_org_resolution_duration_seconds',
-        help: 'Time to resolve which organization owns a collection',
-        labelNames: ['status'] as const,
-        buckets: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
-        registers: [register],
-    });
-
-    const orgCacheHits = new Counter({
-        name: 'mcp_org_cache_hits_total',
-        help: 'Number of org-resolution cache hits',
-        registers: [register],
-    });
-
-    const orgCacheMisses = new Counter({
-        name: 'mcp_org_cache_misses_total',
-        help: 'Number of org-resolution cache misses',
-        registers: [register],
-    });
-
-    const orgCacheSize = new Gauge({
-        name: 'mcp_org_cache_entries',
-        help: 'Current number of entries in the org-resolution cache',
-        registers: [register],
-    });
-
     const searchDuration = new Histogram({
         name: 'mcp_search_duration_seconds',
-        help: 'End-to-end time for a search request through the Airweave API',
+        help: 'End-to-end time for a search request through the Sage API',
         labelNames: ['status'] as const,
         buckets: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
         registers: [register],
@@ -108,9 +59,6 @@ function createMetricsApp() {
     return {
         app, register,
         httpRequestsTotal, httpRequestDuration,
-        tokenVerificationDuration, tokenVerificationTotal,
-        codeExchangeDuration,
-        orgResolutionDuration, orgCacheHits, orgCacheMisses, orgCacheSize,
         searchDuration, searchTotal,
     };
 }
@@ -165,63 +113,6 @@ describe('Prometheus metrics', () => {
             await request(app).post('/mcp').send({});
             const res = await request(app).get('/metrics');
             expect(res.text).toMatch(/mcp_http_requests_total\{.*\}\s+3/);
-        });
-    });
-
-    describe('OAuth metrics', () => {
-        it('token verification histogram records observations', async () => {
-            const end = ctx.tokenVerificationDuration.startTimer();
-            end({ status: 'success' });
-            ctx.tokenVerificationTotal.inc({ status: 'success' });
-
-            const res = await request(app).get('/metrics');
-            expect(res.text).toContain('mcp_oauth_token_verification_duration_seconds_count');
-            expect(res.text).toMatch(/mcp_oauth_token_verifications_total\{status="success"\}\s+1/);
-        });
-
-        it('token verification tracks errors separately', async () => {
-            ctx.tokenVerificationTotal.inc({ status: 'error' });
-            ctx.tokenVerificationTotal.inc({ status: 'success' });
-            ctx.tokenVerificationTotal.inc({ status: 'success' });
-
-            const res = await request(app).get('/metrics');
-            expect(res.text).toMatch(/mcp_oauth_token_verifications_total\{status="error"\}\s+1/);
-            expect(res.text).toMatch(/mcp_oauth_token_verifications_total\{status="success"\}\s+2/);
-        });
-
-        it('code exchange histogram records observations', async () => {
-            const end = ctx.codeExchangeDuration.startTimer();
-            end({ status: 'success' });
-
-            const res = await request(app).get('/metrics');
-            expect(res.text).toContain('mcp_oauth_code_exchange_duration_seconds_count');
-        });
-    });
-
-    describe('Org resolution metrics', () => {
-        it('tracks cache hits and misses', async () => {
-            ctx.orgCacheHits.inc();
-            ctx.orgCacheHits.inc();
-            ctx.orgCacheMisses.inc();
-
-            const res = await request(app).get('/metrics');
-            expect(res.text).toMatch(/mcp_org_cache_hits_total\s+2/);
-            expect(res.text).toMatch(/mcp_org_cache_misses_total\s+1/);
-        });
-
-        it('cache size gauge reflects current value', async () => {
-            ctx.orgCacheSize.set(42);
-
-            const res = await request(app).get('/metrics');
-            expect(res.text).toMatch(/mcp_org_cache_entries\s+42/);
-        });
-
-        it('resolution duration histogram records observations', async () => {
-            const end = ctx.orgResolutionDuration.startTimer();
-            end({ status: 'success' });
-
-            const res = await request(app).get('/metrics');
-            expect(res.text).toContain('mcp_org_resolution_duration_seconds_count');
         });
     });
 

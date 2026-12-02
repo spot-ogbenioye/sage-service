@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Main entry point for the Airweave MCP Search Server
+// Main entry point for the Sage MCP server (stdio transport)
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createMcpServer, validateEnvironment } from "./server.js";
@@ -17,24 +17,24 @@ async function main() {
   await server.connect(transport);
 
   // Log to stderr so it doesn't interfere with MCP protocol
-  console.error("Airweave MCP Search Server started");
+  console.error("Sage MCP server started");
   console.error(`Collection: ${config.collection}`);
   console.error(`Base URL: ${config.baseUrl}`);
 }
 
 // Handle graceful shutdown
 process.on("SIGINT", () => {
-  console.error("Shutting down Airweave MCP server...");
+  console.error("Shutting down Sage MCP server...");
   process.exit(0);
 });
 
 process.on("SIGTERM", () => {
-  console.error("Shutting down Airweave MCP server...");
+  console.error("Shutting down Sage MCP server...");
   process.exit(0);
 });
 
 // Start the server
 main().catch((error) => {
-  console.error("Fatal error in Airweave MCP server:", error);
+  console.error("Fatal error in Sage MCP server:", error);
   process.exit(1);
 });

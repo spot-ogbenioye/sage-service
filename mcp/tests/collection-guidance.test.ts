@@ -45,7 +45,7 @@ function createGuidanceApp(opts: {
                 result: {
                     content: [{
                         type: 'text',
-                        text: `No collection specified. Set the X-Collection-Readable-ID header or AIRWEAVE_COLLECTION env var.\n\nSee: https://docs.airweave.ai/mcp-server${collectionList}`,
+                        text: `No collection specified. Set the X-Collection-Readable-ID header or AIRWEAVE_COLLECTION env var.${collectionList}`,
                     }],
                 },
                 id: req.body?.id || null,
@@ -86,7 +86,7 @@ describe('Collection guidance response', () => {
         expect(res.status).toBe(200);
         const text = res.body.result.content[0].text;
         expect(text).toContain('No collection specified');
-        expect(text).toContain('https://docs.airweave.ai/mcp-server');
+        expect(text).not.toContain('airweave.ai');
         expect(text).toContain('slack-data');
         expect(text).toContain('Confluence Docs');
         expect(mockListCollections).toHaveBeenCalledWith('test-key');
@@ -134,7 +134,7 @@ describe('Collection guidance response', () => {
         expect(res.status).toBe(200);
         const text = res.body.result.content[0].text;
         expect(text).toContain('No collection specified');
-        expect(text).toContain('https://docs.airweave.ai/mcp-server');
+        expect(text).not.toContain('airweave.ai');
         expect(text).not.toContain('Your available collections');
     });
 

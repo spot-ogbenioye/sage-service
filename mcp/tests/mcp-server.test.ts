@@ -192,6 +192,15 @@ describe('MCP Server - V2 Instant Search', () => {
             });
         });
 
+        it('should default to 10 results to keep agent context small', async () => {
+            const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
+
+            await tool.handler({ query: 'test' });
+
+            const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+            expect(body.limit).toBe(10);
+        });
+
         it('should pass filter groups correctly', async () => {
             const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
             const filter = [
@@ -216,7 +225,7 @@ describe('MCP Server - V2 Instant Search', () => {
             const headers = mockFetch.mock.calls[0][1].headers;
             expect(headers['Authorization']).toBe('Bearer test-api-key');
             expect(headers['Content-Type']).toBe('application/json');
-            expect(headers['X-Client-Name']).toBe('airweave-mcp-search');
+            expect(headers['X-Client-Name']).toBe('sage-mcp');
         });
     });
 
@@ -237,12 +246,18 @@ describe('MCP Server - V2 Instant Search', () => {
             expect(result.content[0].text).toContain('https://notion.so/Test-abc123');
         });
 
-        it('should include tier in response summary', async () => {
+        it('should give agents the item id, type, source and dates', async () => {
             const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
 
             const result = await tool.handler({ query: 'test' });
+            const text = result.content[0].text;
 
-            expect(result.content[0].text).toContain('**Tier:** instant');
+            expect(text).toContain('- id: page-abc123');
+            expect(text).toContain('- type: NotionPageEntity');
+            expect(text).toContain('- source: notion');
+            expect(text).toContain('- created: 2025-02-10');
+            expect(text).toContain('- updated: 2025-03-18');
+            expect(text).not.toContain('Tier');
         });
 
         it('should handle empty results gracefully', async () => {
