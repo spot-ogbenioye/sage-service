@@ -34,7 +34,9 @@ class LocalDenseEmbedder:
 
     _MAX_BATCH_SIZE: int = 64
     _MAX_CONCURRENT_REQUESTS: int = 10
-    _CLIENT_TIMEOUT: float = 60.0
+    # The local CPU container serves ~7 req/s on one worker; during a sync many
+    # requests queue behind each other, so allow long waits instead of failing.
+    _CLIENT_TIMEOUT: float = 300.0
 
     def __init__(
         self,
