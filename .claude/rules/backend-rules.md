@@ -1,7 +1,8 @@
 ---
-globs: **/backend/**
-alwaysApply: false
+paths:
+  - "**/backend/**"
 ---
+
 # Airweave Backend Architecture
 
 ## Core Layers
@@ -41,7 +42,7 @@ Detail: `short_name` is a globally unique identifier used throughout the system,
 - **Entities** (`platform/entities/`): Core search objects that flow through the system
 
 ### Sync Architecture
-If necessary (like editing ), refer [sync-architecture.mdc](mdc:.cursor/rules/sync-architecture.mdc).
+If necessary (like editing ), refer [sync-architecture.md](sync-architecture.md).
 
 ### Infrastructure
 - **Config** (`core/config.py`): Environment-based configuration

@@ -1,7 +1,9 @@
 ---
-globs: **/sync/**,**/sources/**
-alwaysApply: false
+paths:
+  - "**/sync/**"
+  - "**/sources/**"
 ---
+
 # Connector Cursors - Typed Incremental Sync
 
 ## Overview

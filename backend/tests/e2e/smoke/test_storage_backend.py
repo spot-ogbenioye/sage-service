@@ -44,7 +44,7 @@ def docker_exec(container: str, command: str) -> tuple[int, str, str]:
     return result.returncode, result.stdout, result.stderr
 
 
-def verify_arf_in_docker(sync_id: str, container: str = "airweave-temporal-worker") -> dict:
+def verify_arf_in_docker(sync_id: str, container: str = "sage-temporal-worker") -> dict:
     """Verify ARF files exist inside the Docker container."""
     storage_path = "/app/local_storage"
     arf_path = f"{storage_path}/raw/{sync_id}"
@@ -173,7 +173,7 @@ def verify_arf_locally(sync_id: str) -> dict:
 def verify_arf_files(sync_id: str) -> dict:
     """Verify ARF files exist - tries Docker first, then local filesystem."""
     # Try Docker containers first
-    for container in ["airweave-temporal-worker", "airweave-backend"]:
+    for container in ["sage-temporal-worker", "sage-backend"]:
         if is_container_running(container):
             results = verify_arf_in_docker(sync_id, container)
             if results["arf_dir_exists"]:

@@ -1,7 +1,8 @@
 ---
-globs: **/connect/**
-alwaysApply: false
+paths:
+  - "**/connect/**"
 ---
+
 # Airweave Connect Widget Architecture
 
 ## What is Connect?

@@ -1,7 +1,8 @@
 ---
-globs: **/frontend/**
-alwaysApply: false
+paths:
+  - "**/frontend/**"
 ---
+
 # Airweave Validation System
 
 ## Philosophy

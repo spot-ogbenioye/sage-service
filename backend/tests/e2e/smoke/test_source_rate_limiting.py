@@ -42,7 +42,7 @@ async def get_redis_keys(pattern: str) -> List[str]:
     """
     try:
         result = subprocess.run(
-            ["docker", "exec", "airweave-redis", "redis-cli", "--scan", "--pattern", pattern],
+            ["docker", "exec", "sage-redis", "redis-cli", "--scan", "--pattern", pattern],
             capture_output=True,
             text=True,
             check=True,
@@ -65,7 +65,7 @@ async def get_redis_counter(key: str) -> int:
     """
     try:
         result = subprocess.run(
-            ["docker", "exec", "airweave-redis", "redis-cli", "ZCARD", key],
+            ["docker", "exec", "sage-redis", "redis-cli", "ZCARD", key],
             capture_output=True,
             text=True,
             check=True,
@@ -80,7 +80,7 @@ async def clear_redis():
     """Clear all Redis data."""
     try:
         subprocess.run(
-            ["docker", "exec", "airweave-redis", "redis-cli", "FLUSHALL"],
+            ["docker", "exec", "sage-redis", "redis-cli", "FLUSHALL"],
             capture_output=True,
             check=True,
         )

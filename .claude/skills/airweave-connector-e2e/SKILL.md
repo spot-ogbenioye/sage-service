@@ -1,3 +1,8 @@
+---
+name: airweave-connector-e2e
+description: Master end-to-end workflow for building a production-ready Airweave source connector together with its Monke E2E tests, including common mistakes to avoid. Use when asked to build a new connector from scratch.
+---
+
 # Building and Testing a Source Connector: End-to-End Guide
 
 ## Overview
@@ -197,7 +202,7 @@ You must expose those via the config fields.
 
 **File:** `backend/airweave/platform/entities/{short_name}.py`
 
-**Reference:** See `source-connector-implementation.mdc` Part 1
+**Reference:** See the `/airweave-source-connector` skill Part 1
 
 **Implementation order:**
 
@@ -292,7 +297,7 @@ class MyConnectorFileEntity(FileEntity):
 
 **File:** `backend/airweave/platform/sources/{short_name}.py`
 
-**Reference:** See `source-connector-implementation.mdc` Part 2
+**Reference:** See the `/airweave-source-connector` skill Part 2
 
 **Implementation order:**
 
@@ -445,7 +450,7 @@ verification:
 
 **File:** `monke/generation/schemas/{short_name}.py`
 
-**Reference:** See `monke-testing-guide.mdc` Part 2
+**Reference:** See the `/airweave-monke-tests` skill Part 2
 
 Define Pydantic schemas for LLM-generated content:
 
@@ -488,7 +493,7 @@ class FileContent(BaseModel):
 
 **File:** `monke/generation/{short_name}.py`
 
-**Reference:** See `monke-testing-guide.mdc` Part 3
+**Reference:** See the `/airweave-monke-tests` skill Part 3
 
 Implement LLM-powered content generation:
 
@@ -540,7 +545,7 @@ async def generate_comment(model: str, token: str) -> dict:
 
 **File:** `monke/bongos/{short_name}.py`
 
-**Reference:** See `monke-testing-guide.mdc` Part 1
+**Reference:** See the `/airweave-monke-tests` skill Part 1
 
 **It must create ALL entity types defined in your source connector.**
 
@@ -848,8 +853,8 @@ Building a complete connector requires:
 
 ## Reference Documents
 
-- **Source Implementation:** `source-connector-implementation.mdc`
-- **Monke Testing:** `monke-testing-guide.mdc`
+- **Source Implementation:** the `/airweave-source-connector` skill
+- **Monke Testing:** the `/airweave-monke-tests` skill
 - **Example Connector:** Asana (see attached files)
 
 Good luck building your connector! 🚀

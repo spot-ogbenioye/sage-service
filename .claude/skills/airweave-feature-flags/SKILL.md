@@ -1,5 +1,6 @@
 ---
-alwaysApply: false
+name: airweave-feature-flags
+description: How Airweave organization-level feature flags work (FeatureFlag enum, ctx.has_feature, crud.organization, frontend gating). Use when adding, checking, or gating a feature behind a feature flag.
 ---
 
 # Feature Flags

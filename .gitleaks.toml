@@ -11,7 +11,7 @@
     '''mcp/README\.md''',
 
     # AI-assistant rule templates containing example secrets
-    '''\.cursor/rules/''',
+    '''\.claude/(rules|skills)/''',
 
     # Test files with synthetic / hard-coded test secrets
     '''(^|/)tests?/''',

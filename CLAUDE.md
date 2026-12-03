@@ -12,19 +12,31 @@ Monorepo with four main components:
 - **Backend** (`backend/`): Python 3.13, FastAPI, SQLAlchemy async, PostgreSQL
 - **Frontend** (`frontend/`): React 18, TypeScript, Vite, ShadCN UI, TailwindCSS
 - **Workers**: Temporal for async sync orchestration, Redis for pub/sub
-- **MCP Server** (`mcp/`): Node.js, Streamable HTTP transport for AI assistant integration
+- **MCP Server** (`mcp/`): Node.js, stdio (local) and Streamable HTTP (hosted) transports for AI assistant integration
 
 Data flow: Sources → Entity extraction → Transformation (DAG) → Embedding → Vector DB → Agent queries
 
+Syncs are triggered manually, on a schedule, or via the API, and are incremental (content hashing skips unchanged entities).
+
 ## Common Commands
 
-### Local Development (Docker)
+### Local Development
+Two modes; run only one at a time (shared container names, ports and volumes). See `docs/LOCAL_DEVELOPMENT.md`.
+
 ```bash
-./start.sh                     # Start all services
+# Full Docker (docker/docker-compose.yml): everything in containers
+./start.sh                     # Start all services (builds sage-*:local images if missing)
+./start.sh --build             # Rebuild app images from source
 ./start.sh --skip-frontend     # Backend only
 ./start.sh --restart           # Restart services
-./start.sh --destroy           # Tear down everything
+./start.sh --destroy           # Tear down everything, including data
+
+# Dev stack (docker/docker-compose.dev.yml): debugging and hot reload
+docker compose -f docker/docker-compose.dev.yml up -d   # Infrastructure only
+# then run the API and Temporal worker from the IDE ("Full Dev Stack" in VS Code)
 ```
+
+Local Postgres/Svix credentials are hardcoded in `docker-compose.dev.yml` and must match `.env`.
 
 ### Backend
 ```bash

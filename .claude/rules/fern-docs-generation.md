@@ -1,7 +1,8 @@
 ---
-globs: **/fern/**
-alwaysApply: false
+paths:
+  - "**/fern/**"
 ---
+
 # Fern Documentation Generation System - Internal Guide
 
 ## Overview

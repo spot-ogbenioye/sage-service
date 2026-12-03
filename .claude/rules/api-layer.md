@@ -1,7 +1,8 @@
 ---
-globs: **/api/**
-alwaysApply: false
+paths:
+  - "**/api/**"
 ---
+
 # Airweave API Layer Rules
 
 ## Overview

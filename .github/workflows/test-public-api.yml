@@ -96,7 +96,7 @@ jobs:
           docker pull vespaengine/vespa:8 &
           docker pull svix/svix-server &
           docker pull alpine:3.19 &
-          docker pull ghcr.io/docling-project/docling-serve &
+          docker pull ghcr.io/docling-project/docling-serve@sha256:fa719e875d91aa4416fdf27f1320c78d3fe106e54c2f55b2bcb40f0d9e7fe847 &
           wait
           echo "All images pre-pulled successfully"
 
@@ -167,7 +167,7 @@ jobs:
 
           # Backend runs on port 8001 according to start.sh
           echo "Testing backend on port 8001..."
-          curl -f http://localhost:8001/health || (echo "Backend not healthy"; docker logs airweave-backend; exit 1)
+          curl -f http://localhost:8001/health || (echo "Backend not healthy"; docker logs sage-backend; exit 1)
 
           echo "Backend is healthy and ready for API tests!"
 
@@ -176,16 +176,16 @@ jobs:
           echo "Checking embedding stack configuration..."
 
           # Verify embedding validation passed at startup (no errors in logs)
-          if docker logs airweave-backend 2>&1 | grep -q "EmbeddingConfigurationError"; then
+          if docker logs sage-backend 2>&1 | grep -q "EmbeddingConfigurationError"; then
             echo "ERROR: Embedding configuration failed!"
-            docker logs airweave-backend 2>&1 | grep -A5 "EmbeddingConfigurationError"
+            docker logs sage-backend 2>&1 | grep -A5 "EmbeddingConfigurationError"
             exit 1
           fi
 
           # Check for successful embedding validation message
-          if docker logs airweave-backend 2>&1 | grep -q "Embedding stack validated"; then
+          if docker logs sage-backend 2>&1 | grep -q "Embedding stack validated"; then
             echo "✓ Embedding stack validated successfully"
-            docker logs airweave-backend 2>&1 | grep "Embedding stack" | head -5
+            docker logs sage-backend 2>&1 | grep "Embedding stack" | head -5
           else
             echo "Note: Embedding validation message not found (may be at DEBUG level)"
           fi
@@ -193,7 +193,7 @@ jobs:
           # Verify Vespa schema was deployed with correct dimensions
           echo ""
           echo "Checking Vespa deployment..."
-          VESPA_DIMS=$(docker logs airweave-vespa-init 2>&1 | grep -o "EMBEDDING_DIMENSIONS=[0-9]*" | cut -d= -f2 || echo "unknown")
+          VESPA_DIMS=$(docker logs sage-vespa-init 2>&1 | grep -o "EMBEDDING_DIMENSIONS=[0-9]*" | cut -d= -f2 || echo "unknown")
           if [ "$VESPA_DIMS" = "1536" ]; then
             echo "✓ Vespa deployed with EMBEDDING_DIMENSIONS=1536"
           elif [ "$VESPA_DIMS" = "unknown" ]; then
@@ -399,31 +399,31 @@ jobs:
           echo "=========================================="
           echo "SVIX SERVER LOGS (last 400 lines)"
           echo "=========================================="
-          docker logs airweave-svix --tail 400 2>&1 || echo "Could not fetch Svix logs"
+          docker logs sage-svix --tail 400 2>&1 || echo "Could not fetch Svix logs"
 
           echo ""
           echo "=========================================="
           echo "FASTAPI SERVER LOGS (last 1000 lines)"
           echo "=========================================="
-          docker logs airweave-backend --tail 1000 2>&1 || echo "Could not fetch backend logs"
+          docker logs sage-backend --tail 1000 2>&1 || echo "Could not fetch backend logs"
 
           echo ""
           echo "=========================================="
           echo "TEMPORAL WORKER LOGS (last 2000 lines)"
           echo "=========================================="
-          docker logs airweave-temporal-worker --tail 2000 2>&1 || echo "Could not fetch worker logs"
+          docker logs sage-temporal-worker --tail 2000 2>&1 || echo "Could not fetch worker logs"
 
           echo ""
           echo "=========================================="
           echo "ERROR / WARNING LINES (worker, last 200 lines)"
           echo "=========================================="
-          docker logs airweave-temporal-worker 2>&1 | grep -iE "ERROR|WARNING|WARN|exception|traceback" | tail -200 || echo "No error/warning lines found"
+          docker logs sage-temporal-worker 2>&1 | grep -iE "ERROR|WARNING|WARN|exception|traceback" | tail -200 || echo "No error/warning lines found"
 
           echo ""
           echo "=========================================="
           echo "ERROR / WARNING LINES (backend, last 200 lines)"
           echo "=========================================="
-          docker logs airweave-backend 2>&1 | grep -iE "ERROR|WARNING|WARN|exception|traceback" | tail -200 || echo "No error/warning lines found"
+          docker logs sage-backend 2>&1 | grep -iE "ERROR|WARNING|WARN|exception|traceback" | tail -200 || echo "No error/warning lines found"
 
       - name: Cleanup Docker containers
         if: always()

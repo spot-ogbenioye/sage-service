@@ -1,6 +1,8 @@
 ---
-alwaysApply: false
+paths:
+  - "backend/airweave/domains/arf/**"
 ---
+
 # Airweave Raw Format (ARF)
 
 Raw entity capture for replay, debugging, and evals.

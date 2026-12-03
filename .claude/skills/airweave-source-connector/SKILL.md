@@ -1,3 +1,8 @@
+---
+name: airweave-source-connector
+description: Reference for implementing an Airweave source connector: entity schemas, the @source decorator, BaseSource, auth/OAuth config in integrations yaml, standard vs federated search connectors. Use when creating or modifying a connector in platform/sources.
+---
+
 # Building a Source Connector in Airweave
 
 ## Overview
@@ -1218,5 +1223,5 @@ The Google Docs connector demonstrates:
 
 After implementing the source connector:
 1. Inform the human that the source code is ready for testing
-2. Proceed to implement Monke tests using `monke-testing-guide.mdc`
+2. Proceed to implement Monke tests using the `/airweave-monke-tests` skill
 3. Fix any issues the human reports from testing

@@ -1,7 +1,8 @@
 ---
-globs: **/billing/**
-alwaysApply: false
+paths:
+  - "**/billing/**"
 ---
+
 ## Airweave Stripe Billing Rules
 
 ### Overview

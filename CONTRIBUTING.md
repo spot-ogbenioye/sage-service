@@ -7,9 +7,9 @@ Thank you for your interest in contributing to Airweave! This document provides 
 ### Prerequisites
 
 - [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/)
-- Python 3.11+ (for backend development)
+- Python 3.13 (for backend development)
 - Node.js 20+ (for frontend development)
-- [Cursor](https://www.cursor.com/) (recommended for optimal development experience)
+- [Claude Code](https://claude.com/claude-code) (recommended; the repo ships project rules and skills in `.claude/`)
 
 ### Open Source Development Workflow
 
@@ -58,9 +58,10 @@ As this is an open source project, we follow the fork and pull request workflow:
    - Use the "Run and Debug" view (Ctrl+Shift+D or Cmd+Shift+D)
    - Select "FastAPI" configuration to run the backend
    - Select "Debug React" for frontend development
-   - Use "FastAPI + ARQ Worker" compound launch for full stack development
+   - Use the "Full Dev Stack" compound launch for full stack development (Docker infrastructure, frontend, API and Temporal worker)
 
-   These launch configurations are more efficient for development than repeatedly using `./start.sh`.
+   This is the recommended setup for development: Docker runs only the infrastructure (`docker/docker-compose.dev.yml`), while the API and worker run locally with breakpoints and hot reload. It is more efficient than repeatedly using `./start.sh`.
+   See [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) for the full setup, including IntelliJ/PyCharm, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for a guide to the codebase.
 
 ## Development Workflow
 
@@ -70,6 +71,8 @@ Airweave is a monorepo with:
 - `backend/`: Python FastAPI application
 - `frontend/`: React/TypeScript application
 
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for a full guide to the codebase.
+
 ### Coding Standards
 
 - **Backend**: We use [Ruff](https://github.com/astral-sh/ruff) for linting and formatting Python code
@@ -78,48 +81,30 @@ Airweave is a monorepo with:
 
 ## Adding a Source Integration
 
-Adding a new source integration to Airweave is straightforward, especially when using the Cursor AI agent. Airweave's architecture makes it easy to connect to new data sources with minimal configuration.
+Adding a new source integration is straightforward with Claude Code. The repo includes skills that encode the full connector workflow, so Claude can do most of the work.
 
-### Using Cursor AI and Local MCP for Source Integration
-
-Adding a source with Cursor should be pretty easy. Follow these steps to automate 95% of the work:
-
+### Using Claude Code for Source Integration
 
 1. **Read the documentation**
-   - Review the [Airweave documentation on extending connectors](https://docs.airweave.ai/extending-connectors)
-   - Examine existing source implementations like Slack (`backend/airweave/platform/sources/slack.py` and `backend/airweave/platform/entities/slack.py`)
+   - Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), section "Source connectors"
+   - Examine an existing source such as Slack (`backend/airweave/platform/sources/slack.py` and `backend/airweave/platform/entities/slack.py`)
 
-2. **Add your API reference or OpenAPI spec to Cursor**
-   - Find the API Reference of the source you'd like to integrate.
-   - Go to Cursor Settings > Features > Docs > + Add New Doc
-   - Add the API reference URL.
+2. **Give Claude the API reference**
+   - Paste the API reference URL into your prompt, or
+   - Add the OpenAPI spec to the repo (for example under `backend/airweave/platform/sources/`) and reference its path.
 
-   If you have an OpenAPI spec instead, simply add it to the folder.
+3. **Ask Claude to build the connector with the connector skill**
+   - The `/airweave-connector-e2e` skill covers the whole workflow: entity schemas, source implementation, auth configuration and Monke E2E tests.
+   - The `/airweave-source-connector` and `/airweave-monke-tests` skills go deeper on each part.
 
-3. **Start Model Context Protocol Testing Server (Optional)**
-   You can allow Cursor to immediately test connections and synchronizations with your source if you allow it. In order to do this, you must do the following steps:
-   - Set `LOCAL_CURSOR_DEVELOPMENT=true` in `.env `
-   - Run the MCP server `python .cursor/mcp/sync_test/server.py`
-   - Navigate to Cursor Settings > MCP > Add New MCP Server
-   - Give a name, like "Run Sync Test Server", choose "SSE" and put in `http://localhost:8002/sse` as URL.
+   Example: `/airweave-connector-e2e Build a source connector for Microsoft Teams using the API reference at <url>`
 
-   Visit [MCP README](https://github.com/airweave-ai/airweave/blob/main/.cursor/mcp/sync_test/README.md) to read more info.
+4. **Review the generated code**
+   - Check the entity schemas, the source implementation and the auth config in `backend/airweave/platform/auth/yaml/`.
 
-4. **Explain your integration plan to Cursor Agent**
-   - Describe what you want your Cursor Agent to do.
-   - Reference the newly added API reference or OpenAPI spec: `@your-docs` or `@your-openapi-spec`
-   - Also reference our Cursor rules with `@connector-development-end-to-end.mdc`
-
-   Example: `Write the source integration for Microsoft Teams with (@microsoft-teams-docs) and @connector-development-end-to-end.mdc`
-
-5. **Let Cursor generate the integration code**
-   - Cursor will help generate both the entity schemas and source connector code
-   - Review and refine the generated code as needed
-
-6. **Test your integration**
-   - Use the MCP tools to test your connection and run a sync. Read the []
-
-If you need help with your source integration, reach out to us on [Discord](https://discord.com/invite/484HY9Ehxt).
+5. **Test your integration**
+   - Run the stack ([docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md)), add a source connection for your connector and run a sync (see "Verifying it works").
+   - Run its Monke tests (see the `/airweave-monke-tests` skill).
 
 ### Source Integration Structure
 

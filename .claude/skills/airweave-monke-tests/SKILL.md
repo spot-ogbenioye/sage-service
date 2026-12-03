@@ -1,3 +1,8 @@
+---
+name: airweave-monke-tests
+description: How to write Monke E2E tests for Airweave source connectors (bongos, generation schemas, configs) covering every entity type. Use when creating or fixing Monke tests.
+---
+
 # Building Monke Tests for Source Connectors
 
 ## Overview
