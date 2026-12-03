@@ -5,11 +5,11 @@
 
 services:
   postgres:
-    container_name: airweave-db
+    container_name: sage-db
     image: postgres:16
     # Uses variables from .env with fallbacks
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-airweave}
+      POSTGRES_DB: ${POSTGRES_DB:-sage}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     command:
@@ -32,7 +32,7 @@ services:
       retries: 5
 
   redis:
-    container_name: airweave-redis
+    container_name: sage-redis
     image: redis:7-alpine
     ports:
       - "6379:6379"
@@ -45,9 +45,12 @@ services:
       retries: 5
 
   backend:
-    container_name: airweave-backend
-    # Use pre-built image of latest release, or override with BACKEND_IMAGE env var for testing
-    image: ${BACKEND_IMAGE:-ghcr.io/airweave-ai/airweave-backend:latest}
+    container_name: sage-backend
+    # Built from source when the image is missing locally (./start.sh --build forces a rebuild).
+    # Set BACKEND_IMAGE to run a published image instead.
+    image: ${BACKEND_IMAGE:-sage-backend:local}
+    build:
+      context: ../backend
     # Import all variables from .env file
     env_file:
       - ../.env
@@ -99,9 +102,12 @@ services:
     restart: on-failure
 
   frontend:
-    container_name: airweave-frontend
-    # Use pre-built image of latest release, or override with FRONTEND_IMAGE env var for testing
-    image: ${FRONTEND_IMAGE:-ghcr.io/airweave-ai/airweave-frontend:latest}
+    container_name: sage-frontend
+    # Built from source when the image is missing locally (./start.sh --build forces a rebuild).
+    # Set FRONTEND_IMAGE to run a published image instead.
+    image: ${FRONTEND_IMAGE:-sage-frontend:local}
+    build:
+      context: ../frontend
     # Profile: only start if explicitly enabled with --profile frontend
     # Not needed for backend-only testing (API tests, connector tests)
     profiles:
@@ -122,9 +128,14 @@ services:
     restart: on-failure
 
   connect:
-    container_name: airweave-connect
-    # Use pre-built image of latest release, or override with CONNECT_IMAGE env var for testing
-    image: ${CONNECT_IMAGE:-ghcr.io/airweave-ai/airweave-connect:latest}
+    container_name: sage-connect
+    # Built from source when the image is missing locally (./start.sh --build forces a rebuild).
+    # Set CONNECT_IMAGE to run a published image instead.
+    # Context is the repo root because the Dockerfile copies icons from frontend/.
+    image: ${CONNECT_IMAGE:-sage-connect:local}
+    build:
+      context: ..
+      dockerfile: connect/Dockerfile
     # Profile: only start if explicitly enabled with --profile connect
     # Connect widget for embedded iframe integrations
     profiles:
@@ -145,8 +156,9 @@ services:
     restart: on-failure
 
   text2vec-transformers:
-    container_name: airweave-embeddings
-    image: semitechnologies/transformers-inference:sentence-transformers-all-MiniLM-L6-v2
+    container_name: sage-embeddings
+    # Pinned by digest: the tag is republished without notice (2026-09 rebuild dropped /health and wget)
+    image: semitechnologies/transformers-inference:sentence-transformers-all-MiniLM-L6-v2@sha256:75359f8b886cf51b1e4d971172da1c22776acca7321043b63a24b8d23b710879
     # Profile: only start if explicitly enabled with --profile local-embeddings
     # By default, backend uses OpenAI embeddings when OPENAI_API_KEY is set
     profiles:
@@ -157,14 +169,14 @@ services:
       ENABLE_CUDA: 0
       WORKERS_PER_NODE: 1
     healthcheck:
-      test: [ "CMD", "wget", "--spider", "-q", "http://localhost:8080/health" ]
+      test: [ "CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/.well-known/ready', timeout=5)" ]
       interval: 30s
       timeout: 10s
       retries: 3
     restart: on-failure
 
   temporal:
-    container_name: airweave-temporal
+    container_name: sage-temporal
     image: temporalio/auto-setup:1.24.2
     ports:
       - "7233:7233"
@@ -189,12 +201,12 @@ services:
     restart: on-failure
 
   temporal-init:
-    container_name: airweave-temporal-init
+    container_name: sage-temporal-init
     image: temporalio/admin-tools:1.27.2-tctl-1.18.2-cli-1.3.0
     depends_on:
       temporal:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: [ "/bin/sh", "-c" ]
     command:
       - |
         temporal operator search-attribute create \
@@ -205,7 +217,7 @@ services:
     restart: "no"
 
   temporal-ui:
-    container_name: airweave-temporal-ui
+    container_name: sage-temporal-ui
     image: temporalio/ui:2.26.2
     ports:
       - "8088:8080"
@@ -218,9 +230,11 @@ services:
     restart: on-failure
 
   temporal-worker:
-    container_name: airweave-temporal-worker
-    # Use pre-built image of latest release, or override with BACKEND_IMAGE env var for testing
-    image: ${BACKEND_IMAGE:-ghcr.io/airweave-ai/airweave-backend:latest}
+    container_name: sage-temporal-worker
+    # Same image as backend; the build section lets Compose build it if the worker starts first.
+    image: ${BACKEND_IMAGE:-sage-backend:local}
+    build:
+      context: ../backend
     # Import all variables from .env file (same as backend)
     env_file:
       - ../.env
@@ -238,7 +252,7 @@ services:
       - TEMPORAL_HOST=temporal
       - TEMPORAL_PORT=7233
       - TEMPORAL_NAMESPACE=default
-      - TEMPORAL_TASK_QUEUE=airweave-sync-queue
+      - TEMPORAL_TASK_QUEUE=sage-sync-queue
       # Svix configuration
       - SVIX_URL=http://svix:8071
       - SVIX_JWT_SECRET=${SVIX_JWT_SECRET}
@@ -259,7 +273,7 @@ services:
 
   # Vespa single-node for development (config server + content + container combined)
   vespa:
-    container_name: airweave-vespa
+    container_name: sage-vespa
     image: vespaengine/vespa:8
     hostname: vespa
     ports:
@@ -279,7 +293,7 @@ services:
   # Vespa init container - deploys the application package automatically
   # This runs once after vespa is healthy, then exits
   vespa-init:
-    container_name: airweave-vespa-init
+    container_name: sage-vespa-init
     image: alpine:3.19
     env_file:
       - ../.env
@@ -295,8 +309,9 @@ services:
     restart: "no"
 
   docling:
-    container_name: airweave-docling
-    image: ghcr.io/docling-project/docling-serve
+    container_name: sage-docling
+    # Pinned by digest (built from docling-serve main, pinned 2026-12-03); bump deliberately
+    image: ghcr.io/docling-project/docling-serve@sha256:fa719e875d91aa4416fdf27f1320c78d3fe106e54c2f55b2bcb40f0d9e7fe847
     profiles:
       - docling
     ports:
@@ -310,7 +325,7 @@ services:
     restart: on-failure
 
   svix:
-    container_name: airweave-svix
+    container_name: sage-svix
     image: svix/svix-server
     ports:
       - "8071:8071"
@@ -325,7 +340,7 @@ services:
       SVIX_DB_DSN: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/svix"
       SVIX_JWT_SECRET: ${SVIX_JWT_SECRET}
       SVIX_QUEUE_TYPE: "redis"
-      SVIX_CACHE_TYPE: "none"         # "memory" cache causes stale endpoint lookups when messages arrive before endpoints exist
+      SVIX_CACHE_TYPE: "none" # "memory" cache causes stale endpoint lookups when messages arrive before endpoints exist
     depends_on:
       postgres:
         condition: service_healthy

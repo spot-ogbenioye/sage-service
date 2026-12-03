@@ -1,7 +1,8 @@
 ---
-globs: **/monke/**
-alwaysApply: false
+paths:
+  - "**/monke/**"
 ---
+
 # Monke - Airweave Connector Testing Framework
 
 **End-to-end testing framework for Airweave connectors using real external APIs**

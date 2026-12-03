@@ -1,7 +1,8 @@
 ---
-description: Token provider exception design and how it feeds into the source connection domain
-globs: backend/airweave/domains/sources/token_providers/**,backend/airweave/domains/oauth/exceptions.py,backend/airweave/domains/source_connections/**
-alwaysApply: false
+paths:
+  - "backend/airweave/domains/sources/token_providers/**"
+  - "backend/airweave/domains/oauth/exceptions.py"
+  - "backend/airweave/domains/source_connections/**"
 ---
 
 # Token Provider Exceptions → Source Connection Actionability

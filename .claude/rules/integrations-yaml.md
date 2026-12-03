@@ -1,8 +1,8 @@
 ---
-description: Description of how the integrations yaml works.
-globs: **/yaml/**
-alwaysApply: false
+paths:
+  - "**/yaml/**"
 ---
+
 # Airweave Integrations Configuration Structure
 
 ## YAML Configuration Structure

@@ -20,6 +20,7 @@ VERBOSE="${VERBOSE:-}"
 QUIET="${QUIET:-}"
 
 # Action flags
+FORCE_BUILD=""
 ACTION_RESTART=""
 ACTION_RECREATE=""
 ACTION_DESTROY=""
@@ -144,7 +145,8 @@ run_with_timeout() {
 get_env_value() {
     local key=$1
     # Note: Use || true to prevent pipefail from causing exit when key doesn't exist
-    grep "^${key}=" .env 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d '"' | tr -d "'" || true
+    # Last occurrence wins, matching how Docker Compose reads env files
+    grep "^${key}=" .env 2>/dev/null | tail -1 | cut -d'=' -f2- | tr -d '"' | tr -d "'" || true
 }
 
 set_env_value() {
@@ -243,6 +245,7 @@ ${BOLD}Options:${RESET}
   --skip-frontend           Don't start frontend UI
   --skip-connect            Don't start connect widget
   --enable-docling          Start docling-serve for local OCR
+  --build                   Rebuild the backend/frontend/connect images from source
 
 ${BOLD}Actions:${RESET}
   --restart                 Restart existing containers (preserves data)
@@ -288,6 +291,7 @@ while [[ $# -gt 0 ]]; do
         --skip-frontend) SKIP_FRONTEND=1; shift ;;
         --skip-connect) SKIP_CONNECT=1; shift ;;
         --enable-docling) ENABLE_DOCLING=1; shift ;;
+        --build) FORCE_BUILD=1; shift ;;
         --restart) ACTION_RESTART=1; shift ;;
         --recreate) ACTION_RECREATE=1; shift ;;
         --destroy) ACTION_DESTROY=1; shift ;;
@@ -597,11 +601,6 @@ if [[ -z $SKIP_CONTAINER_CREATION ]]; then
         log_note "Skipping connect widget (flag set)"
         USE_CONNECT=false
     fi
-
-    if [[ -n $ENABLE_DOCLING ]]; then
-        log_note "Enabling docling-serve for local OCR"
-        USE_DOCLING=true
-    fi
 else
     # When reusing existing containers, just set flags based on skip settings
     if [[ -n $openai_key && $openai_key != "your-api-key-here" ]] || [[ -n $SKIP_LOCAL_EMBEDDINGS ]]; then
@@ -618,9 +617,20 @@ else
     if [[ -n $SKIP_CONNECT ]]; then
         USE_CONNECT=false
     fi
-    if [[ -n $ENABLE_DOCLING ]]; then
-        USE_DOCLING=true
-    fi
+fi
+
+# Docling OCR: the Temporal worker refuses to start without an OCR backend
+# (MISTRAL_API_KEY or DOCLING_BASE_URL). Enable Docling when asked, or when no
+# Mistral key is set; a set DOCLING_BASE_URL always starts the container.
+docling_url=$(get_env_value "DOCLING_BASE_URL")
+if [[ -z $docling_url ]] && [[ -n $ENABLE_DOCLING || -z $mistral_key || $mistral_key == "your-api-key-here" ]]; then
+    docling_url="http://localhost:5001"
+    set_env_value "DOCLING_BASE_URL" "$docling_url"
+    log_success "DOCLING_BASE_URL=$docling_url"
+fi
+if [[ -n $docling_url ]]; then
+    USE_DOCLING=true
+    [[ -z $SKIP_CONTAINER_CREATION ]] && log_note "DOCLING_BASE_URL set — enabling docling-serve for local OCR"
 fi
 
 # -----------------------------------------------------------------------------
@@ -635,11 +645,14 @@ if [[ -z $SKIP_CONTAINER_CREATION ]]; then
     [[ $USE_VESPA == true ]] && compose_args+=(--profile vespa)
     [[ $USE_DOCLING == true ]] && compose_args+=(--profile docling)
 
-    if ! $COMPOSE_CMD "${compose_args[@]}" up -d; then
+    up_args=(up -d)
+    [[ -n $FORCE_BUILD ]] && up_args+=(--build)
+
+    if ! $COMPOSE_CMD "${compose_args[@]}" "${up_args[@]}"; then
         log_error "Failed to start Docker services"
         echo "Check the error messages above and try running:"
-        echo "  docker logs airweave-backend"
-        echo "  docker logs airweave-frontend"
+        echo "  docker logs sage-backend"
+        echo "  docker logs sage-frontend"
         exit 1
     fi
     log_success "Docker services started"
@@ -654,14 +667,14 @@ if [[ -z $SKIP_HEALTH_CHECKS ]]; then
     # Wait for Vespa
     vespa_check() {
         local init_status init_exit_code doc_status
-        init_status=$($CONTAINER_CMD inspect airweave-vespa-init --format='{{.State.Status}}' 2>/dev/null || echo "not_found")
-        init_exit_code=$($CONTAINER_CMD inspect airweave-vespa-init --format='{{.State.ExitCode}}' 2>/dev/null || echo "1")
+        init_status=$($CONTAINER_CMD inspect sage-vespa-init --format='{{.State.Status}}' 2>/dev/null || echo "not_found")
+        init_exit_code=$($CONTAINER_CMD inspect sage-vespa-init --format='{{.State.ExitCode}}' 2>/dev/null || echo "1")
 
         # Detect permanent failure: init container crashed
         if [[ $init_status == "exited" && $init_exit_code != "0" ]]; then
             printf "\r\033[K"
             log_error "Vespa init failed (exit code: $init_exit_code)"
-            log_info "Check logs: $CONTAINER_CMD logs airweave-vespa-init"
+            log_info "Check logs: $CONTAINER_CMD logs sage-vespa-init"
             exit 1
         fi
 
@@ -676,30 +689,30 @@ if [[ -z $SKIP_HEALTH_CHECKS ]]; then
     if ! wait_for "Vespa ready" 60 vespa_check; then
         echo ""
         echo "Vespa troubleshooting:"
-        echo "  1. Check Vespa logs: $CONTAINER_CMD logs airweave-vespa"
-        echo "  2. Check init logs:  $CONTAINER_CMD logs airweave-vespa-init"
+        echo "  1. Check Vespa logs: $CONTAINER_CMD logs sage-vespa"
+        echo "  2. Check init logs:  $CONTAINER_CMD logs sage-vespa-init"
         echo "  3. Check health:     curl http://localhost:8081/state/v1/health"
         exit 1
     fi
 
     # Wait for backend
     backend_check() {
-        $CONTAINER_CMD exec airweave-backend curl -sf http://localhost:8001/health
+        $CONTAINER_CMD exec sage-backend curl -sf http://localhost:8001/health
     }
 
     if ! wait_for "Backend healthy" 30 backend_check; then
         echo ""
         echo "Backend troubleshooting:"
-        echo "  - Check logs: docker logs airweave-backend"
+        echo "  - Check logs: docker logs sage-backend"
         echo "  - Common issues: database connection, missing env vars"
         exit 1
     fi
 
     # Start frontend if needed
     if [[ $USE_FRONTEND == true ]]; then
-        frontend_status=$($CONTAINER_CMD inspect airweave-frontend --format='{{.State.Status}}' 2>/dev/null || echo "")
+        frontend_status=$($CONTAINER_CMD inspect sage-frontend --format='{{.State.Status}}' 2>/dev/null || echo "")
         if [[ $frontend_status == "created" || $frontend_status == "exited" ]]; then
-            $CONTAINER_CMD start airweave-frontend >/dev/null 2>&1 || true
+            $CONTAINER_CMD start sage-frontend >/dev/null 2>&1 || true
         fi
     fi
 fi
@@ -712,7 +725,7 @@ section "🚀 Airweave Status"
 services_healthy=true
 
 # Check main services
-if $CONTAINER_CMD exec airweave-backend curl -sf http://localhost:8001/health >/dev/null 2>&1; then
+if $CONTAINER_CMD exec sage-backend curl -sf http://localhost:8001/health >/dev/null 2>&1; then
     log_success "Backend API     http://localhost:8001"
 else
     log_error "Backend API     Not responding"

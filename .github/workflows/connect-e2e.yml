@@ -116,11 +116,14 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TOGETHER_API_KEY: ${{ secrets.TOGETHER_API_KEY }}
+          # The worker needs an OCR backend; a Mistral key (real or dummy) avoids pulling Docling
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY || 'dummy-key' }}
         run: |
           cp .env.example .env
           echo "OPENAI_API_KEY=$OPENAI_API_KEY" >> .env
           echo "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY" >> .env
           echo "TOGETHER_API_KEY=$TOGETHER_API_KEY" >> .env
+          echo "MISTRAL_API_KEY=$MISTRAL_API_KEY" >> .env
           echo "DISABLE_RATE_LIMIT=true" >> .env
           echo "ENABLE_INTERNAL_SOURCES=true" >> .env
           echo "DENSE_EMBEDDER=openai_text_embedding_3_small" >> .env
@@ -131,7 +134,7 @@ jobs:
 
           echo "Verifying services..."
           docker ps
-          curl -f http://localhost:8001/health || (echo "Backend not healthy"; docker logs airweave-backend; exit 1)
+          curl -f http://localhost:8001/health || (echo "Backend not healthy"; docker logs sage-backend; exit 1)
 
           echo "Waiting for Connect widget..."
           for i in $(seq 1 30); do
@@ -142,7 +145,7 @@ jobs:
             echo "Waiting for Connect widget... ($i/30)"
             sleep 2
           done
-          curl -f http://localhost:8082 || (echo "Connect widget not healthy"; docker logs airweave-connect; exit 1)
+          curl -f http://localhost:8082 || (echo "Connect widget not healthy"; docker logs sage-connect; exit 1)
 
       - name: Run Playwright E2E tests
         working-directory: ./connect
@@ -163,10 +166,10 @@ jobs:
         if: failure()
         run: |
           echo "========== BACKEND LOGS =========="
-          docker logs airweave-backend --tail 500 2>&1 || true
+          docker logs sage-backend --tail 500 2>&1 || true
           echo ""
           echo "========== CONNECT LOGS =========="
-          docker logs airweave-connect --tail 200 2>&1 || true
+          docker logs sage-connect --tail 200 2>&1 || true
           echo ""
           echo "========== CONTAINERS =========="
           docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"

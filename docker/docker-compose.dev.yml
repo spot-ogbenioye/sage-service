@@ -3,12 +3,12 @@
 # Started by VS Code tasks.json for local debugging
 services:
   postgres:
-    container_name: airweave-db
+    container_name: sage-db
     image: postgres:16
     environment:
-      POSTGRES_DB: airweave
-      POSTGRES_USER: airweave
-      POSTGRES_PASSWORD: airweave1234!
+      POSTGRES_DB: sage
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: sagee1234!
     command:
       - "postgres"
       - "-c"
@@ -23,24 +23,24 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./init-scripts:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U airweave"]
+      test: [ "CMD-SHELL", "pg_isready -U root" ]
       interval: 5s
       timeout: 5s
       retries: 5
   redis:
-    container_name: airweave-redis
+    container_name: sage-redis
     image: redis:7-alpine
     ports:
       - "6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 5s
       retries: 5
   temporal:
-    container_name: airweave-temporal
+    container_name: sage-temporal
     image: temporalio/auto-setup:1.24.2
     ports:
       - "7233:7233"
@@ -48,8 +48,8 @@ services:
     environment:
       - DB=postgres12
       - DB_PORT=5432
-      - POSTGRES_USER=airweave
-      - POSTGRES_PWD=airweave1234!
+      - POSTGRES_USER=root
+      - POSTGRES_PWD=sagee1234!
       - POSTGRES_SEEDS=postgres
       - DYNAMIC_CONFIG_FILE_PATH=config/dynamicconfig/development-sql.yaml
     volumes:
@@ -60,18 +60,18 @@ services:
       svix:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "tctl", "--address", "temporal:7233", "workflow", "list"]
+      test: [ "CMD", "tctl", "--address", "temporal:7233", "workflow", "list" ]
       interval: 30s
       timeout: 10s
       retries: 5
     restart: on-failure
   temporal-init:
-    container_name: airweave-temporal-init
+    container_name: sage-temporal-init
     image: temporalio/admin-tools:1.27.2-tctl-1.18.2-cli-1.3.0
     depends_on:
       temporal:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: [ "/bin/sh", "-c" ]
     command:
       - |
         temporal operator search-attribute create \
@@ -82,7 +82,7 @@ services:
     restart: "no"
 
   temporal-ui:
-    container_name: airweave-temporal-ui
+    container_name: sage-temporal-ui
     image: temporalio/ui:2.26.2
     ports:
       - "8088:8080"
@@ -95,21 +95,21 @@ services:
     restart: on-failure
   # Vespa single-node for development (config server + content + container combined)
   vespa:
-    container_name: airweave-vespa
+    container_name: sage-vespa
     image: vespaengine/vespa:8
     hostname: vespa
     mem_limit: 12g
     environment:
       - VESPA_CONFIGSERVER_JVMARGS=-Xms512m -Xmx1g
     ports:
-      - "8081:8081"   # Query/Document API
+      - "8081:8081" # Query/Document API
       - "19071:19071" # Config server (for deployment)
     volumes:
       - vespa_data:/opt/vespa/var
       - ../vespa/app:/app
     healthcheck:
       # Check config server is up (basic health for startup)
-      test: ["CMD", "curl", "-f", "http://localhost:19071/state/v1/health"]
+      test: [ "CMD", "curl", "-f", "http://localhost:19071/state/v1/health" ]
       interval: 10s
       timeout: 5s
       retries: 30
@@ -118,14 +118,14 @@ services:
   # Vespa init container - deploys the application package automatically
   # This runs once after vespa is healthy, then exits
   vespa-init:
-    container_name: airweave-vespa-init
+    container_name: sage-vespa-init
     image: alpine:3.19
     env_file:
       - ../.env
     volumes:
       - ../vespa/app:/app:ro
       - ../vespa/init-vespa.sh:/init-vespa.sh:ro
-    entrypoint: ["/bin/sh", "/init-vespa.sh"]
+    entrypoint: [ "/bin/sh", "/init-vespa.sh" ]
     environment:
       - VESPA_CONFIG_SERVER=http://vespa:19071
     depends_on:
@@ -134,10 +134,10 @@ services:
     restart: "no"
 
   svix:
-    container_name: airweave-svix
+    container_name: sage-svix
     image: svix/svix-server:v1.83.0
     healthcheck:
-      test: ["CMD-SHELL", "svix-server healthcheck http://localhost:8071"]
+      test: [ "CMD-SHELL", "svix-server healthcheck http://localhost:8071" ]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -145,11 +145,11 @@ services:
       SVIX_WHITELIST_SUBNETS: "[0.0.0.0/0, ::/0]"
       WAIT_FOR: "true"
       SVIX_REDIS_DSN: "redis://redis:6379"
-      SVIX_DB_DSN: "postgresql://airweave:airweave1234!@postgres:5432/svix"
+      SVIX_DB_DSN: "postgresql://root:sagee1234!@postgres:5432/svix"
       SVIX_JWT_SECRET: 'default_signing_secret_change_me!'
       SVIX_QUEUE_TYPE: "redis"
-      SVIX_QUEUE_MAX_POLL_SECS: "1"   # Poll Redis every 1s (default 20s causes multi-minute delays)
-      SVIX_CACHE_TYPE: "none"         # "memory" cache causes stale endpoint lookups — messages published before an endpoint exists poison the cache
+      SVIX_QUEUE_MAX_POLL_SECS: "1" # Poll Redis every 1s (default 20s causes multi-minute delays)
+      SVIX_CACHE_TYPE: "none" # "memory" cache causes stale endpoint lookups — messages published before an endpoint exists poison the cache
     ports:
       - "8071:8071"
     depends_on:
@@ -157,6 +157,22 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  # Local OCR. The Temporal worker requires an OCR backend: set
+  # DOCLING_BASE_URL=http://localhost:5001 in .env (or use MISTRAL_API_KEY instead).
+  docling:
+    container_name: sage-docling
+    # Pinned by digest (built from docling-serve main, pinned 2026-12-03); bump deliberately
+    image: ghcr.io/docling-project/docling-serve@sha256:fa719e875d91aa4416fdf27f1320c78d3fe106e54c2f55b2bcb40f0d9e7fe847
+    ports:
+      - "5001:5001"
+    healthcheck:
+      test: [ "CMD", "curl", "-sf", "http://localhost:5001/health" ]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+    restart: on-failure
 
 volumes:
   postgres_data:

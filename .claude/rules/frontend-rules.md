@@ -1,7 +1,8 @@
 ---
-globs: **/frontend/**
-alwaysApply: false
+paths:
+  - "**/frontend/**"
 ---
+
 # Airweave Frontend Architecture & Guidelines
 
 ## Tech Stack & Core Technologies

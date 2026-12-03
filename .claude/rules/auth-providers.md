@@ -1,7 +1,8 @@
 ---
-globs: **/auth_provider/**
-alwaysApply: false
+paths:
+  - "**/auth_provider/**"
 ---
+
 # Airweave Auth Providers
 
 ## Overview

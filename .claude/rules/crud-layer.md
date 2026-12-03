@@ -1,8 +1,8 @@
 ---
-description: Comprehensive guide for understanding and working with the CRUD layer in Airweave backend
-globs: **/crud/**
-alwaysApply: false
+paths:
+  - "**/crud/**"
 ---
+
 # Airweave CRUD Layer Architecture
 
 ## Overview

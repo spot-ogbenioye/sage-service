@@ -1,7 +1,10 @@
 ---
-globs: **/search/**,**/search.py,**/domains/search/**
-alwaysApply: false
+paths:
+  - "**/search/**"
+  - "**/search.py"
+  - "**/domains/search/**"
 ---
+
 # Airweave Search Rules
 
 > **WARNING — PARTIALLY OUTDATED (March 2026)**

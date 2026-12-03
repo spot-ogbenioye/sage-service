@@ -1,7 +1,9 @@
 ---
-globs: **/sync_pipeline/**,**/domains/temporal/**
-alwaysApply: false
+paths:
+  - "**/sync_pipeline/**"
+  - "**/domains/temporal/**"
 ---
+
 # Airweave Sync Architecture - Deep Dive
 
 ## Overview

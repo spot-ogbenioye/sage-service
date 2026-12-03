@@ -1,8 +1,8 @@
 ---
-description: MCP (Model Context Protocol) server architecture and implementation
-globs: **/mcp/**
-alwaysApply: false
+paths:
+  - "**/mcp/**"
 ---
+
 # Airweave MCP Server Architecture
 
 ## Overview
