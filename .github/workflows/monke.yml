@@ -1,13 +1,14 @@
 name: Monke – parallel runners
 
 on:
+  # Manual runs only until the MONKE_* test-account secrets are configured.
+  # To re-enable on PRs, restore:
+  #   pull_request:
+  #     paths:
+  #       - "monke/**"
+  #       - "backend/airweave/platform/**"
+  #       - ".github/workflows/monke.yml"
   workflow_dispatch:
-  pull_request:
-    paths:
-      # Only trigger on platform-related changes (reduced footprint)
-      - "monke/**"
-      - "backend/airweave/platform/**"
-      - ".github/workflows/monke.yml"
 
 concurrency:
   group: monke-${{ github.ref }}
