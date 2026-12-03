@@ -213,7 +213,10 @@ services:
           --name SyncId --type Keyword \
           --namespace default \
           --address temporal:7233 || true
-        echo "SyncId search attribute registered"
+        # Verify instead of assuming success (create fails harmlessly if it already exists)
+        temporal operator search-attribute list --namespace default --address temporal:7233 \
+          | grep -q SyncId && echo "SyncId search attribute registered" \
+          || { echo "ERROR: SyncId search attribute NOT registered"; exit 1; }
     restart: "no"
 
   temporal-ui:

@@ -41,6 +41,7 @@ services:
       ENABLE_CUDA: 0
       WORKERS_PER_NODE: 1
     healthcheck:
+      # Image has no wget/curl; use its Python
       test: [ "CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/.well-known/ready', timeout=5)" ]
       interval: 30s
       timeout: 10s
