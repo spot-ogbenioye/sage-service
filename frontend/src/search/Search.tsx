@@ -19,7 +19,7 @@ export const Search = ({ collectionReadableId, disabled = false }: SearchProps) 
     const isDark = resolvedTheme === "dark";
 
     // Search tier
-    const [tier, setTier] = useState<SearchTier>("classic");
+    const [tier, setTier] = useState<SearchTier>("instant");
 
     // Response state
     const [searchResponse, setSearchResponse] = useState<any>(null);
@@ -62,7 +62,6 @@ export const Search = ({ collectionReadableId, disabled = false }: SearchProps) 
                 <SearchBox
                     collectionId={collectionReadableId}
                     disabled={disabled}
-                    agenticEnabled
                     tier={tier}
                     onTierChange={setTier}
                     onSearch={handleSearchResult}

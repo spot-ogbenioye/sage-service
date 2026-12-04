@@ -4,9 +4,8 @@ import { AirweaveSDKClient } from '@airweave/sdk';
 import type {
     AirweaveConfig,
     SearchV2Response,
+    SearchTier,
     InstantSearchRequestBody,
-    ClassicSearchRequestBody,
-    AgenticSearchRequestBody,
 } from './types.js';
 import { VERSION } from '../config/constants.js';
 
@@ -42,18 +41,10 @@ export class AirweaveClient {
         }
     }
 
-    // ── V2 tiered search methods (direct HTTP) ──────────────────────────────
+    // ── V2 search (direct HTTP). Instant only: no AI calls during search ────
 
     async searchInstant(body: InstantSearchRequestBody): Promise<SearchV2Response> {
         return this.searchV2('instant', body as unknown as Record<string, unknown>);
-    }
-
-    async searchClassic(body: ClassicSearchRequestBody): Promise<SearchV2Response> {
-        return this.searchV2('classic', body as unknown as Record<string, unknown>);
-    }
-
-    async searchAgentic(body: AgenticSearchRequestBody): Promise<SearchV2Response> {
-        return this.searchV2('agentic', body as unknown as Record<string, unknown>);
     }
 
     /**
@@ -64,7 +55,7 @@ export class AirweaveClient {
      * can switch to SDK methods with no behavioural change.
      */
     private async searchV2(
-        tier: 'instant' | 'classic' | 'agentic',
+        tier: SearchTier,
         body: Record<string, unknown>,
     ): Promise<SearchV2Response> {
         // Mock mode for testing

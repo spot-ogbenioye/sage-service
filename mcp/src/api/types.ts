@@ -14,7 +14,9 @@ export interface AirweaveConfig {
     organizationId?: string;
 }
 
-export type SearchTier = "instant" | "classic" | "agentic";
+// Sage only exposes the instant tier: it makes no AI (LLM) calls
+// during search. The upstream classic/agentic tiers are not available.
+export type SearchTier = "instant";
 
 // ── Re-exports from SDK ─────────────────────────────────────────────────────
 
@@ -28,5 +30,3 @@ export type SearchAccessControl = AirweaveSDK.SearchAccessControl;
 
 // Request body types — re-exported from SDK
 export type InstantSearchRequestBody = AirweaveSDK.InstantSearchRequest;
-export type ClassicSearchRequestBody = AirweaveSDK.ClassicSearchRequest;
-export type AgenticSearchRequestBody = AirweaveSDK.AgenticSearchRequest;
