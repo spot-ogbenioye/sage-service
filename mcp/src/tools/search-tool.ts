@@ -44,32 +44,33 @@ export function createSearchTool(
 ) {
     const searchSchema = {
         query: z.string().min(1).max(1000)
-            .describe("The search query text to find relevant documents and data"),
+            .describe("What to look for: a question, topic, file name, function name or ticket ID"),
         retrieval_strategy: z.enum(["hybrid", "semantic", "keyword"]).optional()
             .describe("'hybrid' (default, semantic + keyword), 'semantic' (meaning only), 'keyword' (exact words, best for IDs like SPOT-481)"),
-        limit: z.number().min(1).max(1000).optional().default(100)
-            .describe("Maximum number of results to return"),
+        limit: z.number().min(1).max(100).optional().default(10)
+            .describe("Maximum number of results to return (default 10, max 100)"),
         offset: z.number().min(0).optional().default(0)
             .describe("Number of results to skip, for pagination"),
         filter: z.array(filterGroupSchema).optional()
-            .describe("Filter groups (combined with OR). Each group has conditions combined with AND"),
+            .describe("Optional filter groups (combined with OR). Each group's conditions are combined with AND"),
     };
 
     const fullSchema = z.object(searchSchema);
 
     const description = [
-        `Search the collection '${collection}' (fast, sub-second). Returns ranked matches; ` +
-            "rephrase or refine the query and search again to dig deeper.\n",
-        "**Parameters:**",
-        "- `query` (required): Search text",
-        "- `retrieval_strategy`: hybrid (default) | semantic | keyword",
-        "- `limit`: Max results (default: 100)",
-        "- `offset`: Skip results for pagination",
-        "- `filter`: Structured filters for precise matching\n",
-        "**Filter example:**",
+        `Search the company's engineering context (collection '${collection}'): ` +
+            "GitHub code, pull requests and review comments, and Jira tickets. " +
+            "Use it to find where something is implemented, why a change was made, " +
+            "or what a ticket is about. Fast (sub-second); run several searches with " +
+            "different wording to dig deeper.\n",
+        "**Tips:**",
+        "- Use `retrieval_strategy: keyword` for exact terms like ticket IDs (SPOT-481), function or file names",
+        "- Use the default `hybrid` for questions in plain language",
+        "- Each result has an `id` that identifies the item, plus its source, type, dates and link",
+        "- Narrow by source with a filter, for example:",
         '```json',
         '{"filter": [{"conditions": [',
-        '  {"field": "airweave_system_metadata.source_name", "operator": "equals", "value": "notion"}',
+        '  {"field": "airweave_system_metadata.source_name", "operator": "equals", "value": "github"}',
         ']}]}',
         '```',
     ].join("\n");
@@ -94,7 +95,7 @@ export function createSearchTool(
 
                 end({ status: 'success' });
                 searchTotal.inc({ status: 'success' });
-                return formatSearchResponse(response, "instant", collection);
+                return formatSearchResponse(response, collection);
             } catch (error) {
                 end({ status: 'error' });
                 searchTotal.inc({ status: 'error' });

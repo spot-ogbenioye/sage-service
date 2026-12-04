@@ -3,173 +3,84 @@ paths:
   - "**/mcp/**"
 ---
 
-# Airweave MCP Server Architecture
+# Sage MCP Server Architecture
 
 ## Overview
 
-The Airweave MCP Server provides search capabilities for AI assistants through the Model Context Protocol (MCP). It supports both local desktop clients and cloud-based AI platforms, with API key and OAuth 2.0 authentication.
+The MCP server (`mcp/`) lets AI agents (Claude Code, OpenCode, Cursor and others) search the
+Sage through the Model Context Protocol (MCP). It makes no AI model calls: every search
+goes to the backend's instant search (`POST /collections/{readable_id}/search/instant`), and the
+agent does the reasoning. Authentication is by API key only.
 
 ## Deployment Modes
 
-### 1. Local Mode (Desktop AI Clients)
-- **Transport**: stdio (standard input/output)
-- **Target**: Claude Desktop, Cursor, VS Code
+### 1. Local Mode (stdio)
 - **Entry Point**: `src/index.ts`
-- **Installation**: `npx airweave-mcp-search`
-- **Architecture**: Single-tenant, one server instance per user
-- **Authentication**: API key from environment variables
+- **Target**: an agent starts the server itself as a subprocess
+- **Config**: `AIRWEAVE_API_KEY`, `AIRWEAVE_COLLECTION`, `AIRWEAVE_BASE_URL` env vars (all required)
+- **Logging**: always to stderr; stdout carries the MCP protocol
 
-### 2. Hosted Mode (Cloud AI Platforms)
-- **Transport**: Streamable HTTP (MCP 2025-03-26)
-- **Target**: OpenAI Agent Builder, Cursor (remote), any HTTP MCP client
+### 2. HTTP Mode (Streamable HTTP, MCP 2025-03-26)
 - **Entry Point**: `src/index-http.ts`
-- **Deployment**: Azure Kubernetes Service
-- **URL**: `https://mcp.airweave.ai/mcp`
-- **Architecture**: Fully stateless — a fresh McpServer + transport is created per request
-- **Authentication**: API key (via headers) or OAuth 2.0 (via Auth0)
+- **Target**: a shared server agents connect to over the network
+- **Architecture**: fully stateless; a fresh McpServer + transport is created per request
+- **Auth**: per request, `X-API-Key: <key>` or `Authorization: Bearer <key>`; no key → 401
+- **Collection**: `X-Collection-Readable-ID` header, falling back to `AIRWEAVE_COLLECTION`. If neither
+  is set, the response lists the caller's collections instead of searching.
+- **Endpoints**: `POST /mcp`, `DELETE /mcp` (no-op), `GET /health`, `GET /metrics`, `GET /`
 
 ## Architecture Components
 
 ### Core Server (`src/server.ts`)
-- **McpServer**: MCP server factory — `createMcpServer(config)` returns an isolated instance
-- **Tool Registration**: Dynamic tool creation based on collection (`search-{collection}`, `get-config`)
-- **Airweave Client**: API client for search operations (`src/api/airweave-client.ts`)
+- `createMcpServer(config)` returns an isolated server named `sage`
+- Registers the `search` and `get-config` tools
+- `validateEnvironment()` requires the API key, collection and base URL (stdio mode)
 
-### Streamable HTTP Server (`src/index-http.ts`)
-- **Express App**: HTTP server with health checks and info endpoints
-- **Streamable HTTP Transport**: MCP 2025-03-26 transport, stateless (no sessions)
-- **Request Handling**: POST `/mcp` — creates fresh McpServer per request
-- **Dual Auth**: `resolveAuth` middleware resolves API key vs OAuth per request
-- **OAuth Router**: `mcpAuthRouter` from MCP SDK handles OAuth protocol endpoints when enabled
+### API Client (`src/api/airweave-client.ts`)
+- Instant search via direct HTTP; collection listing via `@airweave/sdk`
+- Sends `X-Client-Name: sage-mcp`
 
-### Authentication (`src/auth/`)
+### Tools (`src/tools/`)
+- **`search`**: `query` (required), `retrieval_strategy` (hybrid | semantic | keyword), `limit`
+  (default 10, max 100), `offset`, `filter`. The description tells agents what the collection holds
+  and when to use keyword search.
+- **`get-config`**: shows the collection and backend the server uses
 
-#### `resolveAuth` middleware (in `index-http.ts`)
-Priority-based auth resolution per request:
-1. `X-API-Key` header present → API key auth, no JWT check
-2. `Authorization: Bearer <token>` with OAuth enabled → attempt JWT verification via `Auth0OAuthProvider.verifyAccessToken`; if valid → OAuth path (`req.auth` set); if invalid → fallback to API key
-3. No credential → 401
+### Result Formatting (`src/utils/error-handling.ts`)
+- `formatSearchResponse(response, collection)`: one block per result with its id
+  (`original_entity_id`), type, source, location, created/updated dates, link, score and text
 
-#### Auth0 OAuth Provider (`src/auth/auth0-provider.ts`)
-- Implements `OAuthServerProvider` from the MCP SDK
-- Handles: `authorize` (redirect to Auth0), `exchangeAuthorizationCode`, `exchangeRefreshToken`, `verifyAccessToken` (JWKS-based JWT verification), `revokeToken`
-- Uses `jose` library for JWT verification with JWKS auto-discovery
-- Config via env vars: `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_AUDIENCE`
-
-#### Auth0 Callback (`src/auth/auth0-callback.ts`)
-- Express handler for `/oauth/callback`
-- Receives Auth0 authorization code, exchanges it for a local authorization code via the provider
-- Redirects back to the MCP client's `redirect_uri` with the local code
-
-#### OAuth Transaction Store (`src/auth/oauth-transaction-store.ts`)
-- Redis-backed store for pending OAuth authorizations and authorization codes
-- TTL-based expiry (10 min for pending auths, 10 min for codes)
-- Atomic code consumption (Redis `GET` + `DEL`)
-
-#### Registered Clients Store (`src/auth/registered-clients-store.ts`)
-- Redis-backed store for dynamically registered OAuth clients (RFC 7591)
-- 7-day TTL — stateless MCP means clients re-register naturally after expiry
-
-#### Redis Client (`src/auth/redis.ts`)
-- Singleton Redis client with lazy connect
-- `getRedisClient()`, `ensureRedisReady()`, `disconnectRedis()`
-- URL built from `MCP_REDIS_URL` or `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD`
-
-#### Security Utilities (`src/auth/security.ts`)
-- `redactSensitiveValue`: masks tokens/secrets for logging
-- `hashIdentifier`: SHA-256 hashing for identifiers
-- `safeLogObject`: recursively redacts sensitive keys in objects
-
-### Organization Resolver (`src/api/org-resolver.ts`)
-- Resolves which organization owns a collection for OAuth users
-- Fetches user's orgs, probes each in parallel (`Promise.all`) for the target collection
-- LRU in-memory cache (max 500 entries, 5-min TTL) keyed by `hash(token):collection`
-
-### Tools
-- **Search Tool**: `search-{collection}` — full search with query, filters, pagination, reranking
-- **Config Tool**: `get-config` — server configuration display
+### Metrics (`src/metrics/prometheus.ts`)
+- HTTP request duration and count (labelled with `auth_type`), search duration and count
 
 ## Configuration
 
-### Environment Variables
-
-**Core (both modes):**
-- `AIRWEAVE_COLLECTION`: Default collection readable ID
-- `AIRWEAVE_BASE_URL`: API base URL (default: `https://api.airweave.ai`)
-- `PORT`: Server port (default: 8080)
-
-**Local mode only:**
-- `AIRWEAVE_API_KEY`: API key for authentication
-
-**OAuth (hosted mode, when `MCP_OAUTH_ENABLED=true`):**
-- `MCP_OAUTH_ENABLED`: Set to `true` to enable OAuth 2.0
-- `MCP_BASE_URL`: Public URL of the MCP server (used for OAuth metadata/redirects)
-- `AUTH0_DOMAIN`: Auth0 tenant domain
-- `AUTH0_AUDIENCE`: Auth0 API audience identifier
-- `AUTH0_CLIENT_ID`: Auth0 application client ID
-- `AUTH0_CLIENT_SECRET`: Auth0 application client secret
-- `REDIS_HOST`: Redis host (default: `localhost`)
-- `REDIS_PORT`: Redis port (default: `6379`)
-- `REDIS_PASSWORD`: Redis password (optional)
-- `MCP_REDIS_URL`: Full Redis URL (overrides individual REDIS_* vars)
-
-## OAuth Flow
-
-```
-MCP Client (Cursor/mcp-remote)
-    │
-    ├─ GET /.well-known/oauth-authorization-server  → discover endpoints
-    ├─ POST /register                                → dynamic client registration
-    ├─ GET /authorize                                → redirect to Auth0 login
-    │       └─ Auth0 login page
-    │           └─ POST /oauth/callback              → exchange Auth0 code for local code
-    ├─ POST /token                                   → exchange local code for Auth0 tokens
-    └─ POST /mcp (Authorization: Bearer <jwt>)       → authenticated MCP request
-```
+| Variable | Description |
+|----------|-------------|
+| `AIRWEAVE_BASE_URL` | Sage backend URL. Required, with no default, so keys and queries never go anywhere else |
+| `AIRWEAVE_API_KEY` | API key (stdio mode) |
+| `AIRWEAVE_COLLECTION` | Collection readable ID (required in stdio mode, fallback in HTTP mode) |
+| `PORT` | HTTP mode port (default 8080) |
 
 ## Testing
 
 ### Test Files
-- `tests/mcp-server.test.ts` — core MCP functionality, tool registration, parameter validation
-- `tests/http-transport.test.ts` — stateless HTTP transport, collection headers
-- `tests/auth/auth0-provider.test.ts` — OAuth provider: authorize, token exchange, JWT verification, revocation
-- `tests/auth/auth0-callback.test.ts` — callback handler: param validation, redirects, error handling
-- `tests/auth/oauth-transaction-store.test.ts` — pending auth CRUD, code issuance/consumption, TTLs
-- `tests/auth/registered-clients-store.test.ts` — client registration, retrieval, TTL expiry
-- `tests/auth/redis.test.ts` — singleton lifecycle, URL construction, connect/disconnect
-- `tests/auth/security.test.ts` — redaction, hashing, safe logging
-- `tests/api/org-resolver.test.ts` — org resolution, parallel probing, LRU cache eviction
-- `tests/index-http-oauth.test.ts` — dual-auth integration: API key priority, JWT verification, fallback
+- `tests/mcp-server.test.ts`: tools, parameters, result formatting, client headers
+- `tests/http-transport.test.ts`: stateless HTTP transport, API key parsing, collection headers
+- `tests/collection-guidance.test.ts`: response when no collection is given
+- `tests/metrics/prometheus.test.ts`: metrics endpoint and labels
 
 ### Test Commands
-- `npm run test:all` — run everything
-- `npm run test:mcp` — core MCP tests only
-- `npm run test:http` — HTTP transport tests only
-- `npm run test:oauth` — OAuth + org-resolver tests only
-- `npm run test:coverage` — full suite with coverage report
+- `npm test`: run everything
+- `npm run test:mcp`: core MCP tests only
+- `npm run test:http`: HTTP transport tests only
+- `npx tsc --noEmit`: type check
 
 ### Test Patterns
-- All external dependencies are mocked (`vi.mock`): Redis, fetch, jose
-- Auth0 provider tests mock JWKS/JWT verification via `jose`
-- Org resolver tests mock fetch responses for orgs and collection probes
-- OAuth integration tests replicate the Express app with `supertest`
+- External calls are mocked (`vi.mock`, mocked `fetch`)
+- HTTP tests replicate the Express app with `supertest`
 
 ## Development Guidelines
-
-### Code Structure
-- TypeScript with strict typing
-- Async/await for all I/O
-- No sessions — every request is independent
-- `express.Request` extended with `_authMethod` and `auth` for dual-auth
-
-### Key Patterns
-- **Stateless requests**: fresh `McpServer` + `StreamableHTTPServerTransport` per POST
-- **Auth resolution**: `resolveAuth` middleware runs before `/mcp` handler
-- **OAuth gating**: all OAuth code paths check `oauthEnabled` flag
-- **Org resolution**: only runs for OAuth requests (API key users have org context built-in)
-
-### Deployment
-- Docker containerization
-- Kubernetes deployment (AKS)
-- Health check at `/health`
-- Graceful shutdown: `disconnectRedis()` + `shutdownPostHog()` on SIGTERM/SIGINT
+- TypeScript with strict typing; async/await for all I/O
+- No sessions: every request is independent
+- No AI model calls and no analytics: the server only forwards searches to the backend

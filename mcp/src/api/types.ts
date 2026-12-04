@@ -1,4 +1,4 @@
-// Type definitions for Airweave MCP server
+// Type definitions for the Sage MCP server
 //
 // Response and filter types are re-exported from the SDK.
 // Only MCP-specific types (AirweaveConfig, SearchTier) are defined here.
@@ -11,7 +11,6 @@ export interface AirweaveConfig {
     apiKey: string;
     collection: string;
     baseUrl: string;
-    organizationId?: string;
 }
 
 // Sage only exposes the instant tier: it makes no AI (LLM) calls
