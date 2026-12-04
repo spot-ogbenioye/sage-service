@@ -1,10 +1,10 @@
 /**
- * MCP Server Tests - V2 tiered search
+ * MCP Server Tests - V2 instant search
  *
  * Verifies:
  * 1. Tool creation with correct name, schema, description
- * 2. Tier routing: instant → searchInstant, classic → searchClassic, agentic → searchAgentic
- * 3. Parameters pass through correctly per tier
+ * 2. Every search goes to /search/instant (no AI-backed classic/agentic tiers)
+ * 3. Parameters pass through correctly
  * 4. Response formatting for the new SearchResult shape
  * 5. Error handling (validation, API errors)
  */
@@ -74,7 +74,7 @@ function mockFetchError(status: number, text: string) {
     });
 }
 
-describe('MCP Server - V2 Tiered Search', () => {
+describe('MCP Server - V2 Instant Search', () => {
     let airweaveClient: AirweaveClient;
 
     beforeEach(() => {
@@ -109,12 +109,14 @@ describe('MCP Server - V2 Tiered Search', () => {
             const tool = createSearchTool('search-test', 'test', airweaveClient);
 
             expect(tool.schema).toHaveProperty('query');
-            expect(tool.schema).toHaveProperty('tier');
             expect(tool.schema).toHaveProperty('retrieval_strategy');
             expect(tool.schema).toHaveProperty('limit');
             expect(tool.schema).toHaveProperty('offset');
-            expect(tool.schema).toHaveProperty('thinking');
             expect(tool.schema).toHaveProperty('filter');
+
+            // AI-backed tier options should NOT be present
+            expect(tool.schema).not.toHaveProperty('tier');
+            expect(tool.schema).not.toHaveProperty('thinking');
 
             // Old params should NOT be present
             expect(tool.schema).not.toHaveProperty('response_type');
@@ -127,58 +129,42 @@ describe('MCP Server - V2 Tiered Search', () => {
         });
     });
 
-    // ── Tier routing ─────────────────────────────────────────────────────
+    // ── Routing ──────────────────────────────────────────────────────────
 
-    describe('Tier Routing', () => {
-        it('should default to classic tier', async () => {
+    describe('Routing', () => {
+        it('should always use /search/instant', async () => {
             const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
 
             await tool.handler({ query: 'test' });
 
-            expect(mockFetch).toHaveBeenCalledWith(
-                'https://api.airweave.ai/collections/test-collection/search/classic',
-                expect.any(Object),
-            );
-        });
-
-        it('should route instant tier to /search/instant', async () => {
-            const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
-
-            await tool.handler({ query: 'test', tier: 'instant' });
-
+            expect(mockFetch).toHaveBeenCalledTimes(1);
             expect(mockFetch).toHaveBeenCalledWith(
                 'https://api.airweave.ai/collections/test-collection/search/instant',
                 expect.any(Object),
             );
         });
 
-        it('should route classic tier to /search/classic', async () => {
-            const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
+        it.each(['classic', 'agentic'])(
+            'should ignore a legacy tier=%s and still use /search/instant',
+            async (tier) => {
+                const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
 
-            await tool.handler({ query: 'test', tier: 'classic' });
+                await tool.handler({ query: 'test', tier });
 
-            expect(mockFetch).toHaveBeenCalledWith(
-                'https://api.airweave.ai/collections/test-collection/search/classic',
-                expect.any(Object),
-            );
-        });
-
-        it('should route agentic tier to /search/agentic', async () => {
-            const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
-
-            await tool.handler({ query: 'test', tier: 'agentic' });
-
-            expect(mockFetch).toHaveBeenCalledWith(
-                'https://api.airweave.ai/collections/test-collection/search/agentic',
-                expect.any(Object),
-            );
-        });
+                expect(mockFetch).toHaveBeenCalledWith(
+                    'https://api.airweave.ai/collections/test-collection/search/instant',
+                    expect.any(Object),
+                );
+                const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+                expect(body).not.toHaveProperty('tier');
+            },
+        );
     });
 
     // ── Parameter passing ────────────────────────────────────────────────
 
     describe('Parameter Passing', () => {
-        it('should pass basic parameters for classic tier', async () => {
+        it('should pass basic parameters', async () => {
             const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
 
             await tool.handler({ query: 'machine learning', limit: 5, offset: 10 });
@@ -191,12 +177,11 @@ describe('MCP Server - V2 Tiered Search', () => {
             });
         });
 
-        it('should pass retrieval_strategy for instant tier', async () => {
+        it('should pass retrieval_strategy', async () => {
             const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
 
             await tool.handler({
                 query: 'test',
-                tier: 'instant',
                 retrieval_strategy: 'semantic',
             });
 
@@ -204,22 +189,6 @@ describe('MCP Server - V2 Tiered Search', () => {
             expect(body).toMatchObject({
                 query: 'test',
                 retrieval_strategy: 'semantic',
-            });
-        });
-
-        it('should pass thinking for agentic tier', async () => {
-            const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
-
-            await tool.handler({
-                query: 'test',
-                tier: 'agentic',
-                thinking: true,
-            });
-
-            const body = JSON.parse(mockFetch.mock.calls[0][1].body);
-            expect(body).toMatchObject({
-                query: 'test',
-                thinking: true,
             });
         });
 
@@ -271,9 +240,9 @@ describe('MCP Server - V2 Tiered Search', () => {
         it('should include tier in response summary', async () => {
             const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
 
-            const result = await tool.handler({ query: 'test', tier: 'agentic' });
+            const result = await tool.handler({ query: 'test' });
 
-            expect(result.content[0].text).toContain('**Tier:** agentic');
+            expect(result.content[0].text).toContain('**Tier:** instant');
         });
 
         it('should handle empty results gracefully', async () => {
@@ -329,7 +298,7 @@ describe('MCP Server - V2 Tiered Search', () => {
         it('should validate enum parameter values', async () => {
             const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
 
-            const result = await tool.handler({ query: 'test', tier: 'invalid' });
+            const result = await tool.handler({ query: 'test', retrieval_strategy: 'invalid' });
 
             expect(result.content[0].text).toContain('Parameter Validation Errors');
         });

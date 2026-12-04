@@ -1,13 +1,13 @@
 """
 E2E smoke tests for new search tier filter endpoints (v2).
 
-Uses stub + optional Stripe data to validate that the new tier endpoints
-(/search/instant, /search/classic, /search/agentic) correctly handle filters
-in the new FilterGroup format.
+Uses stub + optional Stripe data to validate that the instant search endpoint
+(/search/instant) correctly handles filters in the new FilterGroup format.
+The LLM-backed classic/agentic tiers are not exposed by Sage.
 
 Tests cover:
 1. Pydantic validation (invalid field/operator/timestamp -> 422)
-2. Source name filtering across all three tiers
+2. Source name filtering
 3. Entity type filtering (equals, in, not_equals)
 4. Combined filter logic (AND within group, OR across groups)
 5. Filter effectiveness (filtered < unfiltered)
@@ -332,16 +332,13 @@ async def _create_v2_filter_collection(client: httpx.AsyncClient) -> Dict:
 
 @pytest_asyncio.fixture(scope="function")
 async def stub_filter_client() -> AsyncGenerator[httpx.AsyncClient, None]:
-    """Create HTTP client for v2 filter tests.
-
-    Uses a high default timeout (300s) to accommodate agentic tier tests.
-    """
+    """Create HTTP client for v2 filter tests."""
     from config import settings
 
     async with httpx.AsyncClient(
         base_url=settings.api_url,
         headers=settings.api_headers,
-        timeout=httpx.Timeout(300),
+        timeout=httpx.Timeout(60),
         follow_redirects=True,
     ) as client:
         yield client
@@ -376,25 +373,6 @@ async def stub_v2_filter_collection(
 # =============================================================================
 
 
-def _is_transient_llm_error(status_code: int, response_text: str) -> bool:
-    """Check if a non-200 response is caused by a transient LLM provider issue.
-
-    These are not bugs in our code -- the LLM provider is temporarily overloaded.
-    """
-    text_lower = response_text.lower()
-    transient_indicators = ["503", "rate", "too_many_requests", "queue_exceeded", "high traffic"]
-
-    # Server-side timeout (504) -- LLM retries exceeded server's request timeout
-    if status_code == 504:
-        return True
-
-    # 500 caused by LLM provider exhaustion (not a code bug)
-    if status_code == 500 and any(ind in text_lower for ind in transient_indicators):
-        return True
-
-    return False
-
-
 async def do_search_v2(
     client: httpx.AsyncClient,
     readable_id: str,
@@ -403,11 +381,7 @@ async def do_search_v2(
     filter_list: list = None,
     timeout: int = 10,
 ) -> dict:
-    """Execute a v2 tier search with optional filter.
-
-    Transient LLM provider errors (503 rate limits, server timeouts) cause
-    the test to skip rather than fail for the agentic tier.
-    """
+    """Execute a v2 tier search with optional filter."""
     payload: dict = {"query": query}
     if filter_list is not None:
         payload["filter"] = filter_list
@@ -419,11 +393,6 @@ async def do_search_v2(
     )
 
     if response.status_code != 200:
-        if tier == "agentic" and _is_transient_llm_error(response.status_code, response.text):
-            pytest.skip(
-                f"Transient LLM provider error ({response.status_code}): "
-                f"{response.text[:200]}"
-            )
         pytest.fail(f"Search failed ({response.status_code}): {response.text}")
 
     return response.json()
@@ -467,11 +436,11 @@ async def test_invalid_field_rejected_instant(
 
 
 @pytest.mark.asyncio
-async def test_invalid_operator_rejected_classic(
+async def test_invalid_operator_rejected_instant(
     stub_filter_client: httpx.AsyncClient,
     stub_v2_filter_collection: Dict,
 ):
-    """Test that an invalid operator is rejected with 422 on the classic tier."""
+    """Test that an invalid operator is rejected with 422 on the instant tier."""
     payload = {
         "query": "test",
         "filter": [
@@ -488,9 +457,9 @@ async def test_invalid_operator_rejected_classic(
     }
 
     response = await stub_filter_client.post(
-        f"/collections/{stub_v2_filter_collection['readable_id']}/search/classic",
+        f"/collections/{stub_v2_filter_collection['readable_id']}/search/instant",
         json=payload,
-        timeout=30,
+        timeout=10,
     )
 
     assert response.status_code == 422, (
@@ -563,80 +532,6 @@ async def test_instant_filter_by_source_name(
     )
 
     print_results_summary(results, "test_instant_filter_by_source_name", filter_list)
-
-    assert "results" in results
-    assert len(results["results"]) > 0, "Expected results for stub source"
-
-    for result in results["results"]:
-        source_name = result.get("airweave_system_metadata", {}).get("source_name")
-        assert source_name == "stub", f"Expected stub, got {source_name}"
-
-
-@pytest.mark.asyncio
-async def test_classic_filter_by_source_name(
-    stub_filter_client: httpx.AsyncClient,
-    stub_v2_filter_collection: Dict,
-):
-    """Test filtering by source_name on the classic tier -- all results should be stub."""
-    filter_list = [
-        {
-            "conditions": [
-                {
-                    "field": "airweave_system_metadata.source_name",
-                    "operator": "equals",
-                    "value": "stub",
-                }
-            ]
-        }
-    ]
-
-    results = await do_search_v2(
-        stub_filter_client,
-        stub_v2_filter_collection["readable_id"],
-        "test",
-        tier="classic",
-        filter_list=filter_list,
-        timeout=30,
-    )
-
-    print_results_summary(results, "test_classic_filter_by_source_name", filter_list)
-
-    assert "results" in results
-    assert len(results["results"]) > 0, "Expected results for stub source"
-
-    for result in results["results"]:
-        source_name = result.get("airweave_system_metadata", {}).get("source_name")
-        assert source_name == "stub", f"Expected stub, got {source_name}"
-
-
-@pytest.mark.asyncio
-async def test_agentic_filter_by_source_name(
-    stub_filter_client: httpx.AsyncClient,
-    stub_v2_filter_collection: Dict,
-):
-    """Test filtering by source_name on the agentic tier -- all results should be stub."""
-    filter_list = [
-        {
-            "conditions": [
-                {
-                    "field": "airweave_system_metadata.source_name",
-                    "operator": "equals",
-                    "value": "stub",
-                }
-            ]
-        }
-    ]
-
-    results = await do_search_v2(
-        stub_filter_client,
-        stub_v2_filter_collection["readable_id"],
-        "test",
-        tier="agentic",
-        filter_list=filter_list,
-        timeout=300,
-    )
-
-    print_results_summary(results, "test_agentic_filter_by_source_name", filter_list)
 
     assert "results" in results
     assert len(results["results"]) > 0, "Expected results for stub source"

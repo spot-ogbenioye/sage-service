@@ -82,7 +82,9 @@ const TIER_CONFIG = {
     },
 } as const;
 
-const TIERS: SearchTier[] = ["instant", "classic", "agentic"];
+// Sage makes no AI (LLM) calls during search, so only the instant
+// tier is offered. The classic/agentic endpoints are not exposed by the backend.
+const TIERS: SearchTier[] = ["instant"];
 
 /**
  * SearchBox Component
@@ -100,8 +102,8 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
     onCancel,
     className,
     disabled = false,
-    agenticEnabled = true,
-    tier = "classic",
+    agenticEnabled = false,
+    tier = "instant",
     onTierChange,
 }) => {
     const { resolvedTheme } = useTheme();
@@ -239,21 +241,6 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
     }, []);
 
     useEffect(() => { void checkUsageAllowed(); }, [checkUsageAllowed]);
-
-    // Auto-select an unblocked tier when limits change
-    useEffect(() => {
-        if (isCheckingUsage) return;
-        const currentBlocked = tier === 'agentic' ? tokensBlocked : queriesBlocked;
-        if (!currentBlocked) return;
-
-        // Current tier is blocked — try to switch to an unblocked one
-        if (tokensBlocked && !queriesBlocked) {
-            onTierChange?.('classic');
-        } else if (queriesBlocked && !tokensBlocked) {
-            onTierChange?.('agentic');
-        }
-        // If both are blocked, stay on current tier (everything is disabled anyway)
-    }, [isCheckingUsage, queriesBlocked, tokensBlocked, tier, onTierChange]);
 
     // Main search handler — routes to v2 endpoints based on tier
     const handleSendQuery = useCallback(async () => {

@@ -1,13 +1,13 @@
-"""E2E smoke tests for Search V2 endpoints (instant, classic, agentic).
+"""E2E smoke tests for Search V2 endpoints.
 
-Tests the new three-tier search API with deterministic stub data (seed=42)
-so we can make meaningful assertions about what's found, not just that
-the endpoint returns 200.
+Tests instant search with deterministic stub data (seed=42) so we can make
+meaningful assertions about what's found, not just that the endpoint returns 200.
+
+Sage makes no AI (LLM) calls during search, so the upstream
+classic and agentic tiers are not exposed; TestAISearchModesRemoved checks that.
 
 Timeouts:
 - Instant: 10s (embed + Vespa, no LLM)
-- Classic: 30s (one LLM call for search strategy)
-- Agentic: 300s / 600s (multi-iteration agent loop)
 """
 
 import asyncio
@@ -168,15 +168,6 @@ async def stub_collection(search_v2_client: httpx.AsyncClient) -> AsyncGenerator
     yield _cached_collection
 
 
-def _is_transient_error(status_code: int, text: str) -> bool:
-    if status_code == 504:
-        return True
-    lower = text.lower()
-    return status_code == 500 and any(
-        ind in lower for ind in ["503", "rate", "too_many_requests", "queue_exceeded"]
-    )
-
-
 # ---------------------------------------------------------------------------
 # Instant search
 # ---------------------------------------------------------------------------
@@ -304,122 +295,23 @@ class TestInstantSearch:
 
 
 # ---------------------------------------------------------------------------
-# Classic search
+# AI search modes removed
 # ---------------------------------------------------------------------------
 
 
-class TestClassicSearch:
-    """Classic tier — LLM generates search plan, execute against Vespa."""
+class TestAISearchModesRemoved:
+    """The LLM-backed classic and agentic tiers must not be reachable."""
 
     @pytest.mark.asyncio
-    async def test_classic_finds_stub_data(
-        self, search_v2_client: httpx.AsyncClient, stub_collection: Dict
+    @pytest.mark.parametrize(
+        "path", ["search/classic", "search/agentic", "search/agentic/stream"]
+    )
+    async def test_ai_search_endpoint_not_found(
+        self, api_client: httpx.AsyncClient, collection: Dict, path: str
     ):
-        """Classic search finds entities from stub data."""
-        resp = await search_v2_client.post(
-            f"/collections/{stub_collection['readable_id']}/search/classic",
-            json={"query": "find all stub documents"},
-            timeout=30,
-        )
-        assert resp.status_code == 200, f"Classic search failed: {resp.text}"
-        results = resp.json()["results"]
-        assert len(results) > 0
-
-        for r in results:
-            assert r["airweave_system_metadata"]["source_name"] == "stub"
-
-    @pytest.mark.asyncio
-    async def test_classic_returns_multiple_results(
-        self, search_v2_client: httpx.AsyncClient, stub_collection: Dict
-    ):
-        """Classic search returns multiple results with limit."""
-        url = f"/collections/{stub_collection['readable_id']}/search/classic"
-
-        resp = await search_v2_client.post(
-            url, json={"query": "find all stub documents", "limit": 5}, timeout=30,
-        )
-        assert resp.status_code == 200
-        results = resp.json()["results"]
-        assert len(results) >= 2, "Expected multiple results from stub data"
-
-    @pytest.mark.asyncio
-    async def test_classic_empty_query_rejected(
-        self, api_client: httpx.AsyncClient, collection: Dict
-    ):
-        """Empty query → 422."""
+        """Calling a removed AI search endpoint returns 404, never runs an LLM."""
         resp = await api_client.post(
-            f"/collections/{collection['readable_id']}/search/classic",
-            json={"query": ""},
+            f"/collections/{collection['readable_id']}/{path}",
+            json={"query": "anything"},
         )
-        assert resp.status_code == 422
-
-
-# ---------------------------------------------------------------------------
-# Agentic search
-# ---------------------------------------------------------------------------
-
-
-class TestAgenticSearch:
-    """Agentic tier — full agent loop with tool calling."""
-
-    @pytest.mark.asyncio
-    async def test_agentic_finds_stub_data(
-        self, search_v2_client: httpx.AsyncClient, stub_collection: Dict
-    ):
-        """Agentic search finds and collects entities from stub data."""
-        resp = await search_v2_client.post(
-            f"/collections/{stub_collection['readable_id']}/search/agentic",
-            json={"query": "find all available documents and data"},
-            timeout=300,
-        )
-        if resp.status_code != 200 and _is_transient_error(resp.status_code, resp.text):
-            pytest.skip(f"Transient LLM error ({resp.status_code})")
-        assert resp.status_code == 200, f"Agentic search failed: {resp.text}"
-
-        results = resp.json()["results"]
-        assert len(results) > 0, "Agent should find stub entities"
-
-        for r in results:
-            assert r["airweave_system_metadata"]["source_name"] == "stub"
-
-    @pytest.mark.asyncio
-    @pytest.mark.slow
-    async def test_agentic_with_thinking(
-        self, search_v2_client: httpx.AsyncClient, stub_collection: Dict
-    ):
-        """Agentic search with thinking=true finds results."""
-        resp = await search_v2_client.post(
-            f"/collections/{stub_collection['readable_id']}/search/agentic",
-            json={"query": "find documents", "thinking": True},
-            timeout=600,
-        )
-        if resp.status_code != 200 and _is_transient_error(resp.status_code, resp.text):
-            pytest.skip(f"Transient LLM error ({resp.status_code})")
-        assert resp.status_code == 200, f"Thinking search failed: {resp.text}"
-        assert len(resp.json()["results"]) > 0
-
-    @pytest.mark.asyncio
-    async def test_agentic_limit_truncates(
-        self, search_v2_client: httpx.AsyncClient, stub_collection: Dict
-    ):
-        """The limit parameter caps result count."""
-        url = f"/collections/{stub_collection['readable_id']}/search/agentic"
-
-        resp = await search_v2_client.post(
-            url, json={"query": "find all documents", "limit": 2}, timeout=300,
-        )
-        if resp.status_code != 200 and _is_transient_error(resp.status_code, resp.text):
-            pytest.skip(f"Transient LLM error ({resp.status_code})")
-        assert resp.status_code == 200
-        assert len(resp.json()["results"]) <= 2
-
-    @pytest.mark.asyncio
-    async def test_agentic_empty_query_rejected(
-        self, api_client: httpx.AsyncClient, collection: Dict
-    ):
-        """Empty query → 422."""
-        resp = await api_client.post(
-            f"/collections/{collection['readable_id']}/search/agentic",
-            json={"query": ""},
-        )
-        assert resp.status_code == 422
+        assert resp.status_code == 404, f"{path} should be gone, got {resp.status_code}"

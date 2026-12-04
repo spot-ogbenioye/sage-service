@@ -1,8 +1,11 @@
-// Search tool implementation — V2 tiered search
+// Search tool implementation — V2 instant search.
+//
+// Sage makes no AI (LLM) calls during search: the calling agent does
+// the reasoning. Only the instant tier is used; classic/agentic are not available.
 
 import { z } from "zod";
 import { AirweaveClient } from "../api/airweave-client.js";
-import { SearchTier, FilterGroup } from "../api/types.js";
+import { FilterGroup } from "../api/types.js";
 import { formatSearchResponse, formatErrorResponse } from "../utils/error-handling.js";
 import { searchDuration, searchTotal } from "../metrics/prometheus.js";
 
@@ -42,21 +45,12 @@ export function createSearchTool(
     const searchSchema = {
         query: z.string().min(1).max(1000)
             .describe("The search query text to find relevant documents and data"),
-        tier: z.enum(["instant", "classic", "agentic"]).optional().default("classic")
-            .describe(
-                "Search tier: " +
-                "'instant' (fastest, direct vector search), " +
-                "'classic' (default, AI-optimized with LLM-planned strategy), " +
-                "'agentic' (deepest, multi-step agent with tool calling)"
-            ),
         retrieval_strategy: z.enum(["hybrid", "semantic", "keyword"]).optional()
-            .describe("Only for instant tier. 'hybrid' (default, semantic + keyword), 'semantic' (dense/neural only), 'keyword' (BM25 only)"),
+            .describe("'hybrid' (default, semantic + keyword), 'semantic' (meaning only), 'keyword' (exact words, best for IDs like SPOT-481)"),
         limit: z.number().min(1).max(1000).optional().default(100)
             .describe("Maximum number of results to return"),
         offset: z.number().min(0).optional().default(0)
-            .describe("Number of results to skip (instant and classic only)"),
-        thinking: z.boolean().optional()
-            .describe("Only for agentic tier. Enable extended thinking / chain-of-thought"),
+            .describe("Number of results to skip, for pagination"),
         filter: z.array(filterGroupSchema).optional()
             .describe("Filter groups (combined with OR). Each group has conditions combined with AND"),
     };
@@ -64,18 +58,13 @@ export function createSearchTool(
     const fullSchema = z.object(searchSchema);
 
     const description = [
-        `Search the Airweave collection '${collection}' with three tiers of depth.\n`,
-        "**Tiers:**",
-        "- `instant`: Direct vector search — fastest, sub-second latency",
-        "- `classic` (default): AI-optimized — LLM plans the strategy, ~2-5s",
-        "- `agentic`: Multi-step agent — iterative search with tool calling, deepest results\n",
+        `Search the collection '${collection}' (fast, sub-second). Returns ranked matches; ` +
+            "rephrase or refine the query and search again to dig deeper.\n",
         "**Parameters:**",
         "- `query` (required): Search text",
-        "- `tier`: Search tier (default: classic)",
-        "- `retrieval_strategy`: hybrid|semantic|keyword (instant tier only)",
+        "- `retrieval_strategy`: hybrid (default) | semantic | keyword",
         "- `limit`: Max results (default: 100)",
-        "- `offset`: Skip results for pagination (instant/classic only)",
-        "- `thinking`: Enable chain-of-thought (agentic tier only)",
+        "- `offset`: Skip results for pagination",
         "- `filter`: Structured filters for precise matching\n",
         "**Filter example:**",
         '```json',
@@ -93,45 +82,19 @@ export function createSearchTool(
             const end = searchDuration.startTimer();
             try {
                 const validated = fullSchema.parse(params);
-                const tier: SearchTier = validated.tier;
                 const filter = validated.filter as FilterGroup[] | undefined;
 
-                let response;
-
-                switch (tier) {
-                    case "instant":
-                        response = await airweaveClient.searchInstant({
-                            query: validated.query,
-                            retrieval_strategy: validated.retrieval_strategy,
-                            filter,
-                            limit: validated.limit,
-                            offset: validated.offset,
-                        });
-                        break;
-
-                    case "agentic":
-                        response = await airweaveClient.searchAgentic({
-                            query: validated.query,
-                            thinking: validated.thinking,
-                            filter,
-                            limit: validated.limit,
-                        });
-                        break;
-
-                    case "classic":
-                    default:
-                        response = await airweaveClient.searchClassic({
-                            query: validated.query,
-                            filter,
-                            limit: validated.limit,
-                            offset: validated.offset,
-                        });
-                        break;
-                }
+                const response = await airweaveClient.searchInstant({
+                    query: validated.query,
+                    retrieval_strategy: validated.retrieval_strategy,
+                    filter,
+                    limit: validated.limit,
+                    offset: validated.offset,
+                });
 
                 end({ status: 'success' });
                 searchTotal.inc({ status: 'success' });
-                return formatSearchResponse(response, tier, collection);
+                return formatSearchResponse(response, "instant", collection);
             } catch (error) {
                 end({ status: 'error' });
                 searchTotal.inc({ status: 'error' });
