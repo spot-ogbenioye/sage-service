@@ -2,6 +2,7 @@
 
 from airweave.domains.search.types.embeddings import QueryEmbeddings
 from airweave.domains.search.types.filters import FilterGroup
+from airweave.domains.search.types.identifiers import IdentifierLookup
 from airweave.domains.search.types.plan import SearchPlan
 from airweave.domains.search.types.results import (
     CompiledQuery,
@@ -21,6 +22,7 @@ class FakeVectorDB:
         self._results: SearchResults = SearchResults()
         self._count: int = 0
         self._filter_results: list[SearchResult] = []
+        self._identifier_results: list[SearchResult] = []
         self._calls: list[tuple] = []
 
         self._compile_error: Exception | None = None
@@ -100,6 +102,21 @@ class FakeVectorDB:
             self._count_error = None
             raise err
         return self._count
+
+    def seed_identifier_results(self, results: list[SearchResult]) -> None:
+        """Seed results to be returned by identifier_search."""
+        self._identifier_results = results
+
+    async def identifier_search(
+        self,
+        lookups: list[IdentifierLookup],
+        filter_groups: list[FilterGroup],
+        collection_id: str,
+        limit: int = 50,
+    ) -> list[SearchResult]:
+        """Return seeded identifier results."""
+        self._calls.append(("identifier_search", lookups, filter_groups, collection_id, limit))
+        return self._identifier_results
 
     async def filter_search(
         self,

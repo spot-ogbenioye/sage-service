@@ -27,6 +27,7 @@ from airweave.domains.search.executor import (
     _matches_any_group,
     _matches_group,
 )
+from airweave.domains.search.identifiers import QueryIdentifiers
 from airweave.domains.search.types import SearchPlan, SearchQuery, SearchResults
 from airweave.domains.search.types.filters import (
     FilterableField,
@@ -1201,3 +1202,67 @@ class TestFederatedRetry:
 
         # 1 initial + 2 retries = 3 total
         assert source._attempt == 3
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# EXACT IDENTIFIER MATCHES
+# ═══════════════════════════════════════════════════════════════════════
+
+
+class TestFindExactMatches:
+    """find_exact_matches: lookup, confirmation and access control."""
+
+    @pytest.mark.asyncio
+    async def test_no_identifiers_skips_the_vector_db(self):
+        vdb = FakeVectorDB()
+        executor = _build_executor(vector_db=vdb)
+        found = await executor.find_exact_matches(
+            QueryIdentifiers(), [], "col-1", AsyncMock(), _make_ctx(), "col"
+        )
+        assert found == []
+        assert vdb._calls == []
+
+    @pytest.mark.asyncio
+    async def test_returns_confirmed_matches(self):
+        vdb = FakeVectorDB()
+        right = _make_search_result(
+            entity_id="10001__chunk_0", entity_type="JiraIssueEntity", original_entity_id="10001"
+        ).model_copy(update={"raw_source_fields": {"issue_key": "SPOT-481"}})
+        wrong = _make_search_result(
+            entity_id="10002__chunk_0", entity_type="JiraIssueEntity", original_entity_id="10002"
+        ).model_copy(update={"raw_source_fields": {"issue_key": "SPOT-4810"}})
+        vdb.seed_identifier_results([wrong, right])
+        executor = _build_executor(vector_db=vdb)
+        executor._resolve_acl_principals = AsyncMock(return_value=None)
+
+        found = await executor.find_exact_matches(
+            QueryIdentifiers(jira_keys=["SPOT-481"]), [], "col-1", AsyncMock(), _make_ctx(), "col"
+        )
+
+        assert [r.entity_id for r in found] == ["10001__chunk_0"]
+        call = vdb._calls[0]
+        assert call[0] == "identifier_search"
+        assert call[3] == "col-1"
+
+    @pytest.mark.asyncio
+    async def test_access_control_applies(self):
+        vdb = FakeVectorDB()
+        hidden = _make_search_result(
+            entity_id="acme/api#1__chunk_0", original_entity_id="acme/api#1"
+        ).model_copy(
+            update={"access": SearchAccessControl(is_public=False, viewers=["someone@else"])}
+        )
+        vdb.seed_identifier_results([hidden])
+        executor = _build_executor(vector_db=vdb)
+        executor._resolve_acl_principals = AsyncMock(return_value=["me@acme"])
+
+        found = await executor.find_exact_matches(
+            QueryIdentifiers(entity_ids=["acme/api#1"]),
+            [],
+            "col-1",
+            AsyncMock(),
+            _make_ctx(),
+            "col",
+        )
+
+        assert found == []

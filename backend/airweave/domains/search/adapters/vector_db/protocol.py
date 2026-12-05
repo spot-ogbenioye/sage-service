@@ -4,6 +4,7 @@ from typing import Optional, Protocol
 
 from airweave.domains.search.types.embeddings import QueryEmbeddings
 from airweave.domains.search.types.filters import FilterGroup
+from airweave.domains.search.types.identifiers import IdentifierLookup
 from airweave.domains.search.types.plan import SearchPlan
 from airweave.domains.search.types.results import (
     CompiledQuery,
@@ -94,6 +95,26 @@ class VectorDBProtocol(Protocol):
 
         Returns:
             List of matching results (unranked).
+        """
+        ...
+
+    async def identifier_search(
+        self,
+        lookups: list[IdentifierLookup],
+        filter_groups: list[FilterGroup],
+        collection_id: str,
+        limit: int = 50,
+    ) -> list[SearchResult]:
+        """Find items matching any of the exact-identifier lookups, without ranking.
+
+        Args:
+            lookups: Exact lookups, OR-ed together.
+            filter_groups: The caller's filters, applied on top.
+            collection_id: Collection ID for tenant filtering.
+            limit: Maximum number of hits (chunks) to return.
+
+        Returns:
+            Matching chunks (unranked); several chunks of one item may be returned.
         """
         ...
 

@@ -11,10 +11,12 @@ from airweave.domains.search.types import (
     CollectionMetadata,
     FilterGroup,
     SearchPlan,
+    SearchResult,
     SearchResults,
 )
 
 if TYPE_CHECKING:
+    from airweave.domains.search.identifiers import QueryIdentifiers
     from airweave.schemas.search_v2 import (
         AgenticSearchRequest,
         BrowseRequest,
@@ -44,6 +46,19 @@ class SearchPlanExecutorProtocol(Protocol):
         user_principal: Optional[str] = None,
     ) -> SearchResults:
         """Execute a search plan and return results."""
+        ...
+
+    async def find_exact_matches(
+        self,
+        identifiers: QueryIdentifiers,
+        user_filter: list[FilterGroup],
+        collection_id: str,
+        db: AsyncSession,
+        ctx: ApiContext,
+        collection_readable_id: str,
+        user_principal: Optional[str] = None,
+    ) -> list[SearchResult]:
+        """Find the items a query names by identifier (exact match, no ranking)."""
         ...
 
 
