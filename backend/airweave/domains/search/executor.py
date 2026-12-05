@@ -20,6 +20,7 @@ from airweave.domains.embedders.protocols import DenseEmbedderProtocol, SparseEm
 from airweave.domains.search.adapters.vector_db.protocol import VectorDBProtocol
 from airweave.domains.search.builders.search_plan import SearchPlanBuilder
 from airweave.domains.search.exceptions import FederatedSearchError
+from airweave.domains.search.identifiers import QueryIdentifiers
 from airweave.domains.search.protocols import SearchPlanExecutorProtocol
 from airweave.domains.search.types import (
     FilterGroup,
@@ -45,6 +46,9 @@ from airweave.platform.sources._base import BaseSource
 
 # RRF constant (standard value used in hybrid search systems)
 RRF_K = 60
+
+# Max chunks fetched by an exact-identifier lookup (an item can have many chunks).
+IDENTIFIER_HIT_LIMIT = 100
 
 
 class SearchPlanExecutor(SearchPlanExecutorProtocol):
@@ -153,6 +157,36 @@ class SearchPlanExecutor(SearchPlanExecutorProtocol):
         return SearchResults(
             results=vector_results[original_offset : original_offset + original_limit]
         )
+
+    async def find_exact_matches(
+        self,
+        identifiers: QueryIdentifiers,
+        user_filter: list[FilterGroup],
+        collection_id: str,
+        db: AsyncSession,
+        ctx: ApiContext,
+        collection_readable_id: str,
+        user_principal: Optional[str] = None,
+    ) -> list[SearchResult]:
+        """Find the items a query names by identifier (exact match, no ranking).
+
+        Applies the caller's filters and the same access control as `execute`.
+        Returns one result per item, in the order the query names them.
+        """
+        if identifiers.is_empty:
+            return []
+        acl_principals = await self._resolve_acl_principals(
+            db, ctx, user_principal, collection_readable_id
+        )
+        hits = await self._vector_db.identifier_search(
+            lookups=identifiers.to_lookups(),
+            filter_groups=user_filter,
+            collection_id=collection_id,
+            limit=IDENTIFIER_HIT_LIMIT,
+        )
+        if acl_principals is not None:
+            hits = self._apply_acl_in_memory(hits, acl_principals)
+        return identifiers.select_exact_matches(hits)
 
     async def _execute_vector_search(
         self,
