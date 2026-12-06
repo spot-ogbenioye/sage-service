@@ -6,7 +6,13 @@ from typing import Any
 
 from airweave.domains.search.identifiers import QueryIdentifiers
 from airweave.domains.search.protocols import SearchPlanExecutorProtocol
-from airweave.domains.search.types import FilterGroup, SearchPlan, SearchResult, SearchResults
+from airweave.domains.search.types import (
+    FilterGroup,
+    SearchPlan,
+    SearchResult,
+    SearchResults,
+    SearchSuggestion,
+)
 
 
 class FakeSearchPlanExecutor(SearchPlanExecutorProtocol):
@@ -21,6 +27,7 @@ class FakeSearchPlanExecutor(SearchPlanExecutorProtocol):
         self._calls: list[tuple] = []
         self._error: Exception | None = None
         self._exact_matches: list[SearchResult] | Exception = []
+        self._suggestions: list[SearchSuggestion] | Exception = []
 
     def seed_result(self, result: SearchResults) -> None:
         """Seed the result to return on next execute call."""
@@ -76,3 +83,26 @@ class FakeSearchPlanExecutor(SearchPlanExecutorProtocol):
         if isinstance(self._exact_matches, Exception):
             raise self._exact_matches
         return self._exact_matches
+
+    def seed_suggestions(self, suggestions: list[SearchSuggestion] | Exception) -> None:
+        """Seed what find_suggestions returns (or raises)."""
+        self._suggestions = suggestions
+
+    async def find_suggestions(
+        self,
+        query: str,
+        identifiers: QueryIdentifiers,
+        exact: list[SearchResult],
+        results: list[SearchResult],
+        user_filter: list[FilterGroup],
+        collection_id: str,
+        db: Any = None,
+        ctx: Any = None,
+        collection_readable_id: str = "",
+        user_principal: str | None = None,
+    ) -> list[SearchSuggestion]:
+        """Record the call and return seeded suggestions, or raise a seeded error."""
+        self._calls.append(("find_suggestions", query, identifiers, exact, results))
+        if isinstance(self._suggestions, Exception):
+            raise self._suggestions
+        return self._suggestions

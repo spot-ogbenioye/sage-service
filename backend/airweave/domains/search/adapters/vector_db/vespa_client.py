@@ -39,6 +39,9 @@ from airweave.domains.search.types.results import (
 if TYPE_CHECKING:
     from vespa.application import Vespa
 
+# Typos allowed when matching an item name close to a requested file name.
+NAME_LIKE_MAX_EDIT_DISTANCE = 2
+
 
 class VespaVectorDB:
     """Vespa vector database for search.
@@ -288,6 +291,50 @@ class VespaVectorDB:
         self._logger.debug(f"[VespaVectorDB] Identifier search: {len(hits)} hits")
         return self._convert_hits_to_results(hits).results
 
+    async def count_text_matches(self, terms: list[str], collection_id: str) -> dict[str, int]:
+        """Count the chunks whose text contains each term (one query per term)."""
+
+        async def count(term: str) -> int:
+            yql = (
+                f"select * from sources {', '.join(ALL_VESPA_SCHEMAS)} where "
+                f"airweave_system_metadata_collection_id contains '{collection_id}' AND "
+                f'textual_representation contains "{_yql_double(term)}"'
+            )
+            response = await self._run_query({"yql": yql, "hits": 0}, "Term count")
+            return int(response.json.get("root", {}).get("fields", {}).get("totalCount", 0))
+
+        counts = await asyncio.gather(*(count(term) for term in terms))
+        return dict(zip(terms, counts, strict=True))
+
+    async def list_names(self, collection_id: str, limit: int) -> list[str]:
+        """Return up to `limit` distinct item names in the collection (by grouping)."""
+        yql = (
+            f"select * from sources {', '.join(ALL_VESPA_SCHEMAS)} where "
+            f"airweave_system_metadata_collection_id contains '{collection_id}' limit 0 "
+            f"| all(group(name) max({limit}) each(output(count())))"
+        )
+        response = await self._run_query({"yql": yql, "hits": 0}, "Name listing")
+        names: list[str] = []
+        stack = [response.json.get("root", {})]
+        while stack:
+            node = stack.pop()
+            if "value" in node and str(node.get("id", "")).startswith("group:"):
+                names.append(str(node["value"]))
+            stack.extend(node.get("children", []))
+        return names
+
+    async def _run_query(self, body: dict[str, Any], label: str) -> Any:
+        """Run a Vespa query in a thread, raising VectorDBError on failure."""
+        try:
+            response = await asyncio.to_thread(self._app.query, body=body)
+        except Exception as e:
+            self._logger.error(f"[VespaVectorDB] {label} failed: {e}")
+            raise VectorDBError(f"Vespa {label.lower()} failed: {e}", cause=e) from e
+        if not response.is_successful():
+            error_msg = getattr(response, "json", {}).get("error", str(response))
+            raise VectorDBError(f"Vespa {label.lower()} error: {error_msg}")
+        return response
+
     async def close(self) -> None:
         """Close the Vespa connection."""
         self._logger.debug("[VespaVectorDB] Connection closed")
@@ -344,10 +391,12 @@ class VespaVectorDB:
     def _build_identifier_clause(self, lookup: IdentifierLookup) -> str:
         """Build the YQL for one exact lookup (all of its set fields must match).
 
-        String attributes match whole values, ignoring case. The ID suffix uses the
-        `matches` regex operator, anchored at the end. The text term is matched as a
-        phrase in the indexed text, so "SPOT-481" matches only that exact sequence.
+        String attributes match whole values, ignoring case. ID suffixes and the
+        prefix use the `matches` regex operator, anchored at the end or start. Text
+        terms are matched as phrases in the indexed text, so "SPOT-481" matches only
+        that exact sequence. `name_like` uses `fuzzy`, allowing up to two typos.
         """
+        id_field = "airweave_system_metadata_original_entity_id"
         parts: list[str] = []
         if lookup.entity_type:
             parts.append(
@@ -355,15 +404,25 @@ class VespaVectorDB:
             )
         if lookup.original_entity_ids:
             ids = " OR ".join(
-                f"airweave_system_metadata_original_entity_id contains '{_yql_single(i)}'"
-                for i in lookup.original_entity_ids
+                f"{id_field} contains '{_yql_single(i)}'" for i in lookup.original_entity_ids
             )
             parts.append(f"({ids})")
-        if lookup.original_entity_id_suffix:
-            pattern = _yql_double(re.escape(lookup.original_entity_id_suffix))
-            parts.append(f'airweave_system_metadata_original_entity_id matches "{pattern}$"')
-        if lookup.text_term:
-            parts.append(f'textual_representation contains "{_yql_double(lookup.text_term)}"')
+        if lookup.original_entity_id_suffixes:
+            options = "|".join(re.escape(s) for s in lookup.original_entity_id_suffixes)
+            parts.append(f'{id_field} matches "{_yql_double(f"(?:{options})$")}"')
+        if lookup.original_entity_id_prefix:
+            pattern = "^" + re.escape(lookup.original_entity_id_prefix)
+            parts.append(f'{id_field} matches "{_yql_double(pattern)}"')
+        if lookup.text_terms:
+            terms = " OR ".join(
+                f'textual_representation contains "{_yql_double(t)}"' for t in lookup.text_terms
+            )
+            parts.append(f"({terms})")
+        if lookup.name_like:
+            parts.append(
+                f"name contains ({{maxEditDistance:{NAME_LIKE_MAX_EDIT_DISTANCE}}}"
+                f'fuzzy("{_yql_double(lookup.name_like)}"))'
+            )
         if not parts:
             return "false"
         return "(" + " AND ".join(parts) + ")"

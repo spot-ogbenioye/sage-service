@@ -48,6 +48,8 @@ interface SearchBoxProps {
     agenticEnabled?: boolean;
     tier?: SearchTier;
     onTierChange?: (tier: SearchTier) => void;
+    /** Set to put a query in the box and run it (e.g. a clicked "did you mean"). */
+    requestedQuery?: { text: string; id: number } | null;
 }
 
 class TransientStreamError extends Error {
@@ -105,6 +107,7 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
     agenticEnabled = false,
     tier = "instant",
     onTierChange,
+    requestedQuery = null,
 }) => {
     const { resolvedTheme } = useTheme();
     const isDark = resolvedTheme === "dark";
@@ -367,7 +370,11 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
                 const data = await response.json();
                 const endTime = performance.now();
                 const responseTime = Math.round(endTime - startTime);
-                onSearch({ results: data.results || [], responseTime }, currentResponseType, responseTime);
+                onSearch(
+                    { results: data.results || [], suggestions: data.suggestions || [], responseTime },
+                    currentResponseType,
+                    responseTime,
+                );
                 return;
             }
 
@@ -465,6 +472,20 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
             }
         }
     }, [hasQuery, collectionId, query, tier, retrievalStrategy, thinking, filterGroups, isSearching, onSearch, onSearchStart, onSearchEnd, onStreamEventProp, onStreamUpdateProp, usageAllowed, isCheckingUsage, disabled, checkUsageAllowed]);
+
+    // A requested query (e.g. a clicked "did you mean") fills the box, then runs once it's set.
+    const pendingRequestedRunRef = useRef(false);
+    useEffect(() => {
+        if (!requestedQuery) return;
+        pendingRequestedRunRef.current = true;
+        setQuery(requestedQuery.text);
+    }, [requestedQuery]);
+    useEffect(() => {
+        if (pendingRequestedRunRef.current && requestedQuery && query === requestedQuery.text) {
+            pendingRequestedRunRef.current = false;
+            void handleSendQuery();
+        }
+    }, [query, requestedQuery, handleSendQuery]);
 
     // Tooltip helpers
     const handleTooltipMouseEnter = useCallback((tooltipId: string) => {

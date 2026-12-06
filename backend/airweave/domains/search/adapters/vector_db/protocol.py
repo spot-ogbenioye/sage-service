@@ -118,6 +118,30 @@ class VectorDBProtocol(Protocol):
         """
         ...
 
+    async def count_text_matches(self, terms: list[str], collection_id: str) -> dict[str, int]:
+        """Count the chunks whose indexed text contains each term.
+
+        Args:
+            terms: Words to count.
+            collection_id: Collection ID for tenant filtering.
+
+        Returns:
+            Number of matching chunks per term (0 when a word appears nowhere).
+        """
+        ...
+
+    async def list_names(self, collection_id: str, limit: int) -> list[str]:
+        """List distinct item names in a collection (titles, file names, ...).
+
+        Args:
+            collection_id: Collection ID for tenant filtering.
+            limit: Maximum number of names.
+
+        Returns:
+            Up to `limit` distinct names, in no particular order.
+        """
+        ...
+
     async def close(self) -> None:
         """Clean up resources (e.g., close connections)."""
         ...

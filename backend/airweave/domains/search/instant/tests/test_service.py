@@ -18,7 +18,7 @@ from airweave.domains.collections.fakes.repository import FakeCollectionReposito
 from airweave.domains.search.agentic.tests.conftest import make_result
 from airweave.domains.search.fakes.executor import FakeSearchPlanExecutor
 from airweave.domains.search.instant.service import InstantSearchService
-from airweave.domains.search.types import SearchResults
+from airweave.domains.search.types import SearchResults, SearchSuggestion
 from airweave.domains.search.types.filters import (
     FilterableField,
     FilterCondition,
@@ -189,7 +189,7 @@ class TestInstantSearchService:
         await svc.search(AsyncMock(), _make_ctx(), DEFAULT_READABLE_ID, request)
 
         # Verify executor was called with the filters as user_filter
-        assert len(executor._calls) == 1
+        assert [c[0] for c in executor._calls] == ["execute", "find_suggestions"]
         _, plan, user_filter, _ = executor._calls[0]
         assert len(user_filter) == 1
         assert user_filter[0].conditions[0].field == FilterableField.SYSTEM_METADATA_SOURCE_NAME
@@ -240,7 +240,7 @@ class TestExactIdentifierMatches:
         await svc.search(
             AsyncMock(), _make_ctx(), DEFAULT_READABLE_ID, _make_request(query="auth flow")
         )
-        assert [c[0] for c in executor._calls] == ["execute"]
+        assert "find_exact_matches" not in [c[0] for c in executor._calls]
 
     @pytest.mark.asyncio
     async def test_later_pages_do_not_look_up_identifiers(self) -> None:
@@ -287,3 +287,59 @@ class TestExactIdentifierMatches:
         )
         lookup = [c for c in executor._calls if c[0] == "find_exact_matches"]
         assert lookup[0][2] == source_filter
+
+
+class TestSuggestions:
+    """'Did you mean' suggestions come with the first page and never break a search."""
+
+    @staticmethod
+    def _setup() -> tuple[InstantSearchService, FakeSearchPlanExecutor]:
+        svc, executor, repo, _ = _make_service()
+        repo.seed_readable(DEFAULT_READABLE_ID, _make_collection())
+        executor.seed_result(SearchResults(results=[make_result(entity_id="a")]))
+        return svc, executor
+
+    @pytest.mark.asyncio
+    async def test_suggestions_are_returned_with_the_results(self) -> None:
+        svc, executor = self._setup()
+        suggestion = SearchSuggestion(kind="identifier", not_found="SPOT-418", suggestion="SPOT-481")
+        executor.seed_suggestions([suggestion])
+
+        results = await svc.search(
+            AsyncMock(), _make_ctx(), DEFAULT_READABLE_ID, _make_request(query="SPOT-418")
+        )
+
+        assert results.suggestions == [suggestion]
+        assert [r.entity_id for r in results.results] == ["a"]
+        call = next(c for c in executor._calls if c[0] == "find_suggestions")
+        assert call[1] == "SPOT-418"
+        assert call[2].jira_keys == ["SPOT-418"]
+
+    @pytest.mark.asyncio
+    async def test_failed_suggestions_still_return_results(self) -> None:
+        svc, executor = self._setup()
+        executor.seed_suggestions(RuntimeError("vespa down"))
+
+        results = await svc.search(
+            AsyncMock(), _make_ctx(), DEFAULT_READABLE_ID, _make_request(query="websoket")
+        )
+
+        assert results.suggestions == []
+        assert [r.entity_id for r in results.results] == ["a"]
+
+    @pytest.mark.asyncio
+    async def test_later_pages_have_no_suggestions(self) -> None:
+        svc, executor = self._setup()
+        executor.seed_suggestions(
+            [SearchSuggestion(kind="spelling", not_found="websoket", suggestion="websocket")]
+        )
+
+        results = await svc.search(
+            AsyncMock(),
+            _make_ctx(),
+            DEFAULT_READABLE_ID,
+            _make_request(query="websoket", offset=10),
+        )
+
+        assert results.suggestions == []
+        assert "find_suggestions" not in [c[0] for c in executor._calls]

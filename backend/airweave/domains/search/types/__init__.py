@@ -28,6 +28,7 @@ from airweave.domains.search.types.results import (
     SearchBreadcrumb,
     SearchResult,
     SearchResults,
+    SearchSuggestion,
     SearchSystemMetadata,
 )
 
@@ -38,6 +39,7 @@ __all__ = [
     "SearchAccessControl",
     "SearchResult",
     "SearchResults",
+    "SearchSuggestion",
     "CompiledQuery",
     # filters
     "FilterableField",

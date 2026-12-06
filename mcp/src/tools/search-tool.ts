@@ -67,6 +67,8 @@ export function createSearchTool(
         "- Use `retrieval_strategy: keyword` for exact terms like ticket IDs (SPOT-481), function or file names",
         "- Use the default `hybrid` for questions in plain language",
         "- Each result has an `id` that identifies the item, plus its source, type, dates and link",
+        "- If an ID or word in the query matches nothing, the response starts with " +
+            "**Did you mean** suggestions; search again with the suggestion",
         "- Narrow by source with a filter, for example:",
         '```json',
         '{"filter": [{"conditions": [',

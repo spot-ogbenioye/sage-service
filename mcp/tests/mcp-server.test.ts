@@ -268,6 +268,44 @@ describe('MCP Server - V2 Instant Search', () => {
 
             expect(result.content[0].text).toContain('No results found');
         });
+
+        it('should show did-you-mean suggestions before the results', async () => {
+            mockFetchOk({
+                results: [],
+                suggestions: [
+                    {
+                        kind: 'identifier',
+                        not_found: 'SPOT-418',
+                        suggestion: 'SPOT-481',
+                        name: 'Courier ETA drifts after reassignment',
+                        entity_type: 'JiraIssueEntity',
+                        web_url: 'https://acme.atlassian.net/browse/SPOT-481',
+                    },
+                    { kind: 'spelling', not_found: 'websoket', suggestion: 'websocket publisher' },
+                ],
+            });
+
+            const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
+            const result = await tool.handler({ query: 'SPOT-418 websoket publisher' });
+            const text = result.content[0].text;
+
+            expect(text).toContain('**Did you mean:**');
+            expect(text).toContain(
+                '- SPOT-418 was not found. Did you mean: SPOT-481 ' +
+                '(Courier ETA drifts after reassignment, JiraIssueEntity)'
+            );
+            expect(text).toContain('- No match for "websoket". Did you mean: websocket publisher');
+            expect(text.indexOf('Did you mean')).toBeLessThan(text.indexOf('No results found'));
+        });
+
+        it('should not show a suggestions section when there are none', async () => {
+            mockFetchOk({ results: [], suggestions: [] });
+
+            const tool = createSearchTool('search-test', 'test-collection', airweaveClient);
+            const result = await tool.handler({ query: 'anything' });
+
+            expect(result.content[0].text).not.toContain('Did you mean');
+        });
     });
 
     // ── Error handling ───────────────────────────────────────────────────

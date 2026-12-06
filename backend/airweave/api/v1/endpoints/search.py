@@ -72,7 +72,7 @@ async def instant_search(
     )
 
     results = await service.search(db, ctx, readable_id, request)
-    return SearchV2Response(results=results.results)
+    return SearchV2Response(results=results.results, suggestions=results.suggestions)
 
 
 @router.post(
@@ -132,4 +132,4 @@ async def admin_instant_search_as_user(
     results = await service.search(
         db, ctx, readable_id, request, user_principal_override=user_principal
     )
-    return SearchV2Response(results=results.results)
+    return SearchV2Response(results=results.results, suggestions=results.suggestions)
