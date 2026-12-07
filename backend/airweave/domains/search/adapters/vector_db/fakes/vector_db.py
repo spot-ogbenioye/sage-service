@@ -23,6 +23,8 @@ class FakeVectorDB:
         self._count: int = 0
         self._filter_results: list[SearchResult] = []
         self._identifier_results: list[SearchResult] = []
+        self._text_counts: dict[str, int] = {}
+        self._names: list[str] = []
         self._calls: list[tuple] = []
 
         self._compile_error: Exception | None = None
@@ -117,6 +119,24 @@ class FakeVectorDB:
         """Return seeded identifier results."""
         self._calls.append(("identifier_search", lookups, filter_groups, collection_id, limit))
         return self._identifier_results
+
+    def seed_text_counts(self, counts: dict[str, int]) -> None:
+        """Seed per-term counts returned by count_text_matches (unseeded terms count 0)."""
+        self._text_counts = counts
+
+    async def count_text_matches(self, terms: list[str], collection_id: str) -> dict[str, int]:
+        """Return seeded counts for the terms."""
+        self._calls.append(("count_text_matches", terms, collection_id))
+        return {term: self._text_counts.get(term, 0) for term in terms}
+
+    def seed_names(self, names: list[str]) -> None:
+        """Seed names returned by list_names."""
+        self._names = names
+
+    async def list_names(self, collection_id: str, limit: int) -> list[str]:
+        """Return seeded names."""
+        self._calls.append(("list_names", collection_id, limit))
+        return self._names[:limit]
 
     async def filter_search(
         self,

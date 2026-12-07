@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -231,12 +231,39 @@ class SearchResult(BaseModel):
         return "\n".join(lines)
 
 
+class SearchSuggestion(BaseModel):
+    """A "did you mean" suggestion for part of a query that matched nothing."""
+
+    kind: Literal["identifier", "spelling"] = Field(
+        ...,
+        description=(
+            "'identifier' when a named ID (Jira key, PR, GitHub link) does not exist; "
+            "'spelling' when a word appears nowhere in the collection."
+        ),
+    )
+    not_found: str = Field(..., description="What was searched for but not found.")
+    suggestion: str = Field(
+        ...,
+        description=(
+            "What to search for instead: a real ID or link close to the missing one, "
+            "or the query with misspelled words corrected."
+        ),
+    )
+    name: Optional[str] = Field(default=None, description="Name of the suggested item.")
+    entity_type: Optional[str] = Field(default=None, description="Type of the suggested item.")
+    web_url: Optional[str] = Field(default=None, description="Link to the suggested item.")
+
+
 class SearchResults(BaseModel):
     """Container for search results in relevance order."""
 
     results: list[SearchResult] = Field(
         default_factory=list,
         description="Search results ordered by relevance (highest first).",
+    )
+    suggestions: list[SearchSuggestion] = Field(
+        default_factory=list,
+        description="'Did you mean' suggestions for parts of the query that matched nothing.",
     )
 
     def __len__(self) -> int:

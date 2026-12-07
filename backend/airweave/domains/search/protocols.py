@@ -13,6 +13,7 @@ from airweave.domains.search.types import (
     SearchPlan,
     SearchResult,
     SearchResults,
+    SearchSuggestion,
 )
 
 if TYPE_CHECKING:
@@ -59,6 +60,22 @@ class SearchPlanExecutorProtocol(Protocol):
         user_principal: Optional[str] = None,
     ) -> list[SearchResult]:
         """Find the items a query names by identifier (exact match, no ranking)."""
+        ...
+
+    async def find_suggestions(
+        self,
+        query: str,
+        identifiers: QueryIdentifiers,
+        exact: list[SearchResult],
+        results: list[SearchResult],
+        user_filter: list[FilterGroup],
+        collection_id: str,
+        db: AsyncSession,
+        ctx: ApiContext,
+        collection_readable_id: str,
+        user_principal: Optional[str] = None,
+    ) -> list[SearchSuggestion]:
+        """Suggest close matches for IDs and words in the query that found nothing."""
         ...
 
 

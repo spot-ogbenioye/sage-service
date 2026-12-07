@@ -8,6 +8,7 @@ applies filters in-memory, and merges results using Reciprocal Rank Fusion.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID
@@ -22,6 +23,15 @@ from airweave.domains.search.builders.search_plan import SearchPlanBuilder
 from airweave.domains.search.exceptions import FederatedSearchError
 from airweave.domains.search.identifiers import QueryIdentifiers
 from airweave.domains.search.protocols import SearchPlanExecutorProtocol
+from airweave.domains.search.suggestions import (
+    build_vocabulary,
+    close_match_lookups,
+    correct_word,
+    find_missing_identifiers,
+    rank_identifier_suggestions,
+    spelling_candidates,
+    spelling_suggestion,
+)
 from airweave.domains.search.types import (
     FilterGroup,
     QueryEmbeddings,
@@ -34,6 +44,7 @@ from airweave.domains.search.types.results import (
     SearchAccessControl,
     SearchBreadcrumb,
     SearchResult,
+    SearchSuggestion,
     SearchSystemMetadata,
 )
 from airweave.domains.source_connections.protocols import SourceConnectionRepositoryProtocol
@@ -49,6 +60,12 @@ RRF_K = 60
 
 # Max chunks fetched by an exact-identifier lookup (an item can have many chunks).
 IDENTIFIER_HIT_LIMIT = 100
+
+# Max chunks fetched when looking for IDs close to a missing one.
+SUGGESTION_HIT_LIMIT = 200
+# Item names used as the spelling vocabulary, cached per collection.
+SPELLING_NAME_LIMIT = 5000
+SPELLING_NAMES_TTL_SECONDS = 300.0
 
 
 class SearchPlanExecutor(SearchPlanExecutorProtocol):
@@ -82,6 +99,7 @@ class SearchPlanExecutor(SearchPlanExecutorProtocol):
         self._source_registry = source_registry
         self._source_lifecycle = source_lifecycle
         self._access_broker = access_broker
+        self._names_cache: dict[str, tuple[float, list[str]]] = {}
 
     async def execute(
         self,
@@ -187,6 +205,94 @@ class SearchPlanExecutor(SearchPlanExecutorProtocol):
         if acl_principals is not None:
             hits = self._apply_acl_in_memory(hits, acl_principals)
         return identifiers.select_exact_matches(hits)
+
+    async def find_suggestions(
+        self,
+        query: str,
+        identifiers: QueryIdentifiers,
+        exact: list[SearchResult],
+        results: list[SearchResult],
+        user_filter: list[FilterGroup],
+        collection_id: str,
+        db: AsyncSession,
+        ctx: ApiContext,
+        collection_readable_id: str,
+        user_principal: Optional[str] = None,
+    ) -> list[SearchSuggestion]:
+        """Suggest close matches for the IDs and words in the query that found nothing.
+
+        Identifier suggestions apply the caller's filters and access control.
+        Spelling suggestions use item names only when the collection has no access
+        control; otherwise only the caller's own results, so no hidden name leaks.
+        """
+        acl_principals = await self._resolve_acl_principals(
+            db, ctx, user_principal, collection_readable_id
+        )
+        by_identifier, by_spelling = await asyncio.gather(
+            self._suggest_identifiers(
+                identifiers, exact, user_filter, collection_id, acl_principals
+            ),
+            self._suggest_spelling(query, results, collection_id, acl_principals),
+        )
+        return by_identifier + by_spelling
+
+    async def _suggest_identifiers(
+        self,
+        identifiers: QueryIdentifiers,
+        exact: list[SearchResult],
+        user_filter: list[FilterGroup],
+        collection_id: str,
+        acl_principals: Optional[list[str]],
+    ) -> list[SearchSuggestion]:
+        """Find existing IDs one typo away from each ID the query named but didn't find."""
+        missing = find_missing_identifiers(identifiers, exact)
+        if not missing:
+            return []
+        hits = await self._vector_db.identifier_search(
+            lookups=close_match_lookups(missing),
+            filter_groups=user_filter,
+            collection_id=collection_id,
+            limit=SUGGESTION_HIT_LIMIT,
+        )
+        if acl_principals is not None:
+            hits = self._apply_acl_in_memory(hits, acl_principals)
+        return rank_identifier_suggestions(missing, hits)
+
+    async def _suggest_spelling(
+        self,
+        query: str,
+        results: list[SearchResult],
+        collection_id: str,
+        acl_principals: Optional[list[str]],
+    ) -> list[SearchSuggestion]:
+        """Correct query words that appear nowhere in the collection."""
+        words = spelling_candidates(query)
+        if not words:
+            return []
+        names = await self._collection_names(collection_id) if acl_principals is None else []
+        vocabulary = build_vocabulary(names, (r.textual_representation for r in results))
+        unknown = [w for w in words if w not in vocabulary]
+        if not unknown:
+            return []
+        counts = await self._vector_db.count_text_matches(unknown, collection_id)
+        corrections: dict[str, str] = {}
+        for word in unknown:
+            correction = correct_word(word, vocabulary) if counts.get(word, 0) == 0 else None
+            if correction:
+                corrections[word] = correction
+        suggestion = spelling_suggestion(query, corrections)
+        return [suggestion] if suggestion else []
+
+    async def _collection_names(self, collection_id: str) -> list[str]:
+        """Item names in a collection, cached for a few minutes."""
+        now = time.monotonic()
+        cached = self._names_cache.get(collection_id)
+        if cached and cached[0] > now:
+            return cached[1]
+        names = await self._vector_db.list_names(collection_id, SPELLING_NAME_LIMIT)
+        self._names_cache = {k: v for k, v in self._names_cache.items() if v[0] > now}
+        self._names_cache[collection_id] = (now + SPELLING_NAMES_TTL_SECONDS, names)
+        return names
 
     async def _execute_vector_search(
         self,

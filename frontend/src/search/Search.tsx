@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { useTheme } from "@/lib/theme-provider";
 import { SearchBox, type SearchTier } from "@/search/SearchBox";
 import { SearchResponse } from "@/search/SearchResponse";
+import { DidYouMean } from "@/search/DidYouMean";
 import { DESIGN_SYSTEM } from "@/lib/design-system";
 interface SearchProps {
     collectionReadableId: string;
@@ -23,6 +24,7 @@ export const Search = ({ collectionReadableId, disabled = false }: SearchProps) 
 
     // Response state
     const [searchResponse, setSearchResponse] = useState<any>(null);
+    const [requestedQuery, setRequestedQuery] = useState<{ text: string; id: number } | null>(null);
     const [responseTime, setResponseTime] = useState<number | null>(null);
 
     // Streaming lifecycle
@@ -65,6 +67,7 @@ export const Search = ({ collectionReadableId, disabled = false }: SearchProps) 
                     tier={tier}
                     onTierChange={setTier}
                     onSearch={handleSearchResult}
+                    requestedQuery={requestedQuery}
                     onSearchStart={handleSearchStart}
                     onSearchEnd={handleSearchEnd}
                     onCancel={() => {
@@ -85,6 +88,13 @@ export const Search = ({ collectionReadableId, disabled = false }: SearchProps) 
                     }}
                 />
             </div>
+
+            {!isSearching && (
+                <DidYouMean
+                    suggestions={searchResponse?.suggestions || []}
+                    onPick={(text) => setRequestedQuery({ text, id: Date.now() })}
+                />
+            )}
 
             {showResponsePanel && (
                 <div>

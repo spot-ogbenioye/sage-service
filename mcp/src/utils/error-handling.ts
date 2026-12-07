@@ -1,6 +1,6 @@
 // Response formatting and error handling utilities
 
-import { SearchV2Response, SearchResult } from "../api/types.js";
+import { SearchV2Response, SearchResult, SearchSuggestion } from "../api/types.js";
 
 function formatDate(value: unknown): string | undefined {
     if (!value) return undefined;
@@ -34,15 +34,28 @@ function formatResult(result: SearchResult, index: number): string {
     return lines.join("\n");
 }
 
+/** One "did you mean" line: what wasn't found, and what to search instead. */
+function formatSuggestion(suggestion: SearchSuggestion): string {
+    if (suggestion.kind === "spelling") {
+        return `- No match for "${suggestion.not_found}". Did you mean: ${suggestion.suggestion}`;
+    }
+    const details = [suggestion.name, suggestion.entity_type].filter(Boolean).join(", ");
+    return `- ${suggestion.not_found} was not found. Did you mean: ${suggestion.suggestion}` +
+        (details ? ` (${details})` : "");
+}
+
 export function formatSearchResponse(searchResponse: SearchV2Response, collection: string) {
     const results = searchResponse.results ?? [];
+    const suggestions = searchResponse.suggestions ?? [];
     const formattedResults = results.map(formatResult).join("\n\n---\n\n");
 
-    const summaryText = [
-        `Collection: ${collection} | Results: ${results.length}`,
-        "",
-        formattedResults || "No results found.",
-    ].join("\n");
+    const lines = [`Collection: ${collection} | Results: ${results.length}`, ""];
+    if (suggestions.length > 0) {
+        // Shown first: the agent should know an ID or word found nothing before reading on.
+        lines.push("**Did you mean:**", ...suggestions.map(formatSuggestion), "");
+    }
+    lines.push(formattedResults || "No results found.");
+    const summaryText = lines.join("\n");
 
     return {
         content: [

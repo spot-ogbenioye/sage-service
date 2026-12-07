@@ -5,12 +5,16 @@ via the shared SearchPlanExecutor. Emits lifecycle events.
 
 When the query names an item by identifier (a Jira key, a PR number, a GitHub
 link), that exact item is returned first. See `airweave.domains.search.identifiers`.
+
+When a named ID or a word in the query matches nothing, the first page also
+carries "did you mean" suggestions. See `airweave.domains.search.suggestions`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
@@ -29,7 +33,13 @@ from airweave.domains.search.protocols import (
     InstantSearchServiceProtocol,
     SearchPlanExecutorProtocol,
 )
-from airweave.domains.search.types import SearchPlan, SearchQuery, SearchResult, SearchResults
+from airweave.domains.search.types import (
+    SearchPlan,
+    SearchQuery,
+    SearchResult,
+    SearchResults,
+    SearchSuggestion,
+)
 
 if TYPE_CHECKING:
     from airweave.schemas.search_v2 import InstantSearchRequest
@@ -123,24 +133,19 @@ class InstantSearchService(InstantSearchServiceProtocol):
             user_principal=user_principal_override,
         )
 
-        # Exact matches go first, so only the first page looks them up.
-        identifiers = extract_identifiers(request.query)
-        if identifiers.is_empty or request.offset:
+        # Exact matches and suggestions belong to the first page only.
+        if request.offset:
             results = await search
         else:
-            ranked, exact = await asyncio.gather(
+            results = await self._first_page(
                 search,
-                self._find_exact_matches(
-                    identifiers,
-                    request,
-                    str(collection.id),
-                    db,
-                    ctx,
-                    readable_id,
-                    user_principal_override,
-                ),
+                request,
+                str(collection.id),
+                db,
+                ctx,
+                readable_id,
+                user_principal_override,
             )
-            results = SearchResults(results=pin_exact_matches(exact, ranked.results, request.limit))
 
         duration_ms = int((time.monotonic() - start_time) * 1000)
         await self._event_bus.publish(
@@ -155,6 +160,84 @@ class InstantSearchService(InstantSearchServiceProtocol):
         )
 
         return results
+
+    async def _first_page(
+        self,
+        search: Awaitable[SearchResults],
+        request: InstantSearchRequest,
+        collection_id: str,
+        db: AsyncSession,
+        ctx: ApiContext,
+        readable_id: str,
+        user_principal_override: str | None,
+    ) -> SearchResults:
+        """Ranked results with named items pinned first, plus 'did you mean' suggestions."""
+        identifiers = extract_identifiers(request.query)
+        exact: list[SearchResult] = []
+        if identifiers.is_empty:
+            ranked = await search
+        else:
+            ranked, exact = await asyncio.gather(
+                search,
+                self._find_exact_matches(
+                    identifiers,
+                    request,
+                    collection_id,
+                    db,
+                    ctx,
+                    readable_id,
+                    user_principal_override,
+                ),
+            )
+        results = pin_exact_matches(exact, ranked.results, request.limit)
+        suggestions = await self._find_suggestions(
+            identifiers,
+            exact,
+            results,
+            request,
+            collection_id,
+            db,
+            ctx,
+            readable_id,
+            user_principal_override,
+        )
+        return SearchResults(results=results, suggestions=suggestions)
+
+    async def _find_suggestions(
+        self,
+        identifiers: QueryIdentifiers,
+        exact: list[SearchResult],
+        results: list[SearchResult],
+        request: InstantSearchRequest,
+        collection_id: str,
+        db: AsyncSession,
+        ctx: ApiContext,
+        readable_id: str,
+        user_principal_override: str | None,
+    ) -> list[SearchSuggestion]:
+        """Suggest close matches for what found nothing; never fail the search over it."""
+        try:
+            suggestions = await self._executor.find_suggestions(
+                query=request.query,
+                identifiers=identifiers,
+                exact=exact,
+                results=results,
+                user_filter=request.filter or [],
+                collection_id=collection_id,
+                db=db,
+                ctx=ctx,
+                collection_readable_id=readable_id,
+                user_principal=user_principal_override,
+            )
+        except Exception as e:
+            ctx.logger.warning(f"Suggestions failed, returning results without them: {e}")
+            return []
+        if suggestions:
+            ctx.logger.info(
+                f"Search suggestions collection={readable_id} "
+                f"suggestions={[s.suggestion for s in suggestions]}"
+            )
+        return suggestions
 
     async def _find_exact_matches(
         self,

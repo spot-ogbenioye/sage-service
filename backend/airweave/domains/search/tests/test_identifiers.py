@@ -152,8 +152,8 @@ class TestLookups:
         found = QueryIdentifiers(entity_ids=["a/b#1"], pr_numbers=[7], jira_keys=["SPOT-481"])
         assert found.to_lookups() == [
             IdentifierLookup(original_entity_ids=("a/b#1",)),
-            IdentifierLookup(original_entity_id_suffix="#7", entity_type=GITHUB_PR_ENTITY_TYPE),
-            IdentifierLookup(text_term="SPOT-481", entity_type=JIRA_ISSUE_ENTITY_TYPE),
+            IdentifierLookup(original_entity_id_suffixes=("#7",), entity_type=GITHUB_PR_ENTITY_TYPE),
+            IdentifierLookup(text_terms=("SPOT-481",), entity_type=JIRA_ISSUE_ENTITY_TYPE),
         ]
 
     def test_no_identifiers_no_lookups(self) -> None:

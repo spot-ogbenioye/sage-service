@@ -37,6 +37,7 @@ _PR_NUMBER = re.compile(
     r"(?:\bPR\s*#?\s*|\bpull\s+request\s*#?\s*|(?<![\w/#&])#)(\d+)\b", re.IGNORECASE
 )
 _JIRA_KEY = re.compile(r"(?<![\w-])([A-Za-z][A-Za-z0-9]{1,9}-\d+)(?![\w-])")
+_ANY_URL = re.compile(r"https?://\S+", re.IGNORECASE)
 _TRAILING_PUNCTUATION = ".,;:!?)]}'\""
 
 
@@ -46,6 +47,10 @@ class QueryIdentifiers(BaseModel):
     entity_ids: list[str] = Field(default_factory=list, description="Exact item IDs.")
     pr_numbers: list[int] = Field(default_factory=list, description="PR numbers, any repo.")
     jira_keys: list[str] = Field(default_factory=list, description="Upper-cased Jira keys.")
+    file_links: list[list[str]] = Field(
+        default_factory=list,
+        description="Possible item IDs for each GitHub file or folder link (also in entity_ids).",
+    )
 
     @property
     def is_empty(self) -> bool:
@@ -60,11 +65,11 @@ class QueryIdentifiers(BaseModel):
         for number in self.pr_numbers:
             lookups.append(
                 IdentifierLookup(
-                    original_entity_id_suffix=f"#{number}", entity_type=GITHUB_PR_ENTITY_TYPE
+                    original_entity_id_suffixes=(f"#{number}",), entity_type=GITHUB_PR_ENTITY_TYPE
                 )
             )
         for key in self.jira_keys:
-            lookups.append(IdentifierLookup(text_term=key, entity_type=JIRA_ISSUE_ENTITY_TYPE))
+            lookups.append(IdentifierLookup(text_terms=(key,), entity_type=JIRA_ISSUE_ENTITY_TYPE))
         return lookups
 
     def select_exact_matches(self, hits: list[SearchResult]) -> list[SearchResult]:
@@ -117,7 +122,7 @@ def extract_identifiers(query: str) -> QueryIdentifiers:
     for match in _GITHUB_URL.finditer(query):
         candidates = _ids_from_github_url(match.group(1), match.group(2), match.group(3) or "")
         if candidates and remaining():
-            _add_unique(found.entity_ids, candidates)
+            _add_github_link(found, candidates)
             count += 1
         text = text.replace(match.group(0), " ", 1)
 
@@ -140,6 +145,14 @@ def extract_identifiers(query: str) -> QueryIdentifiers:
             count += 1
 
     return found
+
+
+def strip_identifiers(query: str) -> str:
+    """Remove links and identifiers from a query, leaving only its words."""
+    text = _ANY_URL.sub(" ", query)
+    for pattern in (_REPO_PR_REF, _PR_NUMBER, _JIRA_KEY):
+        text = pattern.sub(" ", text)
+    return text
 
 
 def pin_exact_matches(
@@ -172,6 +185,13 @@ def _ids_from_github_url(owner: str, repo: str, path: str) -> list[str]:
         candidates = [f"{owner}/{repo}/{'/'.join(after[i:])}" for i in range(1, len(after))]
         return candidates[:MAX_PATH_CANDIDATES]
     return []
+
+
+def _add_github_link(found: QueryIdentifiers, candidates: list[str]) -> None:
+    """Record the item IDs a GitHub link could point at; file links are also kept as a group."""
+    _add_unique(found.entity_ids, candidates)
+    if "#" not in candidates[0]:
+        found.file_links.append(candidates)
 
 
 def _add_unique(target: list[str], values: list[str]) -> None:

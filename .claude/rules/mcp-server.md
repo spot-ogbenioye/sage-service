@@ -48,7 +48,9 @@ agent does the reasoning. Authentication is by API key only.
 
 ### Result Formatting (`src/utils/error-handling.ts`)
 - `formatSearchResponse(response, collection)`: one block per result with its id
-  (`original_entity_id`), type, source, location, created/updated dates, link, score and text
+  (`original_entity_id`), type, source, location, created/updated dates, link, score and text.
+  When the backend returns `suggestions` (an ID or word that matched nothing), a **Did you mean**
+  section comes first
 
 ### Metrics (`src/metrics/prometheus.ts`)
 - HTTP request duration and count (labelled with `auth_type`), search duration and count

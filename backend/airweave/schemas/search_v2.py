@@ -7,7 +7,12 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from airweave.domains.search.types import FilterGroup, RetrievalStrategy, SearchResult
+from airweave.domains.search.types import (
+    FilterGroup,
+    RetrievalStrategy,
+    SearchResult,
+    SearchSuggestion,
+)
 
 
 class SearchTier(str, Enum):
@@ -285,4 +290,11 @@ class SearchV2Response(BaseModel):
 
     results: list[SearchResult] = Field(
         default_factory=list, description="Search results ordered by relevance."
+    )
+    suggestions: list[SearchSuggestion] = Field(
+        default_factory=list,
+        description=(
+            "'Did you mean' suggestions, first page only. Present when an ID the query "
+            "names does not exist, or a word appears nowhere in the collection."
+        ),
     )

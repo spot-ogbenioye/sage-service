@@ -1266,3 +1266,134 @@ class TestFindExactMatches:
         )
 
         assert found == []
+
+
+class TestFindSuggestions:
+    """find_suggestions: close IDs for missing identifiers, corrected words for typos."""
+
+    @staticmethod
+    def _executor(vdb: FakeVectorDB, principals: list[str] | None = None):
+        executor = _build_executor(vector_db=vdb)
+        executor._resolve_acl_principals = AsyncMock(return_value=principals)
+        return executor
+
+    @pytest.mark.asyncio
+    async def test_missing_jira_key_suggests_the_closest_existing_key(self):
+        vdb = FakeVectorDB()
+        close = _make_search_result(
+            entity_id="10481__chunk_0",
+            name="Courier ETA drifts",
+            entity_type="JiraIssueEntity",
+            original_entity_id="10481",
+        ).model_copy(update={"raw_source_fields": {"issue_key": "SPOT-481"}})
+        vdb.seed_identifier_results([close])
+        executor = self._executor(vdb)
+
+        suggestions = await executor.find_suggestions(
+            "SPOT-418", QueryIdentifiers(jira_keys=["SPOT-418"]), [], [], [],
+            "col-1", AsyncMock(), _make_ctx(), "col",
+        )
+
+        assert [(s.not_found, s.suggestion, s.name) for s in suggestions] == [
+            ("SPOT-418", "SPOT-481", "Courier ETA drifts")
+        ]
+        lookup_call = next(c for c in vdb._calls if c[0] == "identifier_search")
+        assert "SPOT-481" in lookup_call[1][0].text_terms
+
+    @pytest.mark.asyncio
+    async def test_found_identifiers_get_no_suggestions(self):
+        vdb = FakeVectorDB()
+        found = _make_search_result(
+            entity_id="acme/api#7__chunk_0",
+            entity_type="GitHubPullRequestEntity",
+            original_entity_id="acme/api#7",
+        )
+        executor = self._executor(vdb)
+
+        suggestions = await executor.find_suggestions(
+            "PR 7", QueryIdentifiers(pr_numbers=[7]), [found], [found], [],
+            "col-1", AsyncMock(), _make_ctx(), "col",
+        )
+
+        assert suggestions == []
+        assert not any(c[0] == "identifier_search" for c in vdb._calls)
+
+    @pytest.mark.asyncio
+    async def test_access_control_hides_suggested_items(self):
+        vdb = FakeVectorDB()
+        hidden = _make_search_result(
+            entity_id="acme/api#12__chunk_0",
+            entity_type="GitHubPullRequestEntity",
+            original_entity_id="acme/api#12",
+        ).model_copy(
+            update={"access": SearchAccessControl(is_public=False, viewers=["someone@else"])}
+        )
+        vdb.seed_identifier_results([hidden])
+        executor = self._executor(vdb, principals=["me@acme"])
+
+        suggestions = await executor.find_suggestions(
+            "#21", QueryIdentifiers(pr_numbers=[21]), [], [], [],
+            "col-1", AsyncMock(), _make_ctx(), "col",
+        )
+
+        assert suggestions == []
+
+    @pytest.mark.asyncio
+    async def test_misspelled_word_is_corrected_from_item_names(self):
+        vdb = FakeVectorDB()
+        vdb.seed_names(["WebSocketPublisher.java", "README.md"])
+        executor = self._executor(vdb)
+
+        suggestions = await executor.find_suggestions(
+            "websoket publisher", QueryIdentifiers(), [], [], [],
+            "col-1", AsyncMock(), _make_ctx(), "col",
+        )
+
+        assert [(s.kind, s.not_found, s.suggestion) for s in suggestions] == [
+            ("spelling", "websoket", "websocket publisher")
+        ]
+        count_call = next(c for c in vdb._calls if c[0] == "count_text_matches")
+        assert count_call[1] == ["websoket"]  # "publisher" is a known word: no lookup
+
+    @pytest.mark.asyncio
+    async def test_word_found_in_text_is_not_corrected(self):
+        vdb = FakeVectorDB()
+        vdb.seed_names(["Websocket.java"])
+        vdb.seed_text_counts({"websockt": 3})  # unusual, but it does appear in the data
+        executor = self._executor(vdb)
+
+        suggestions = await executor.find_suggestions(
+            "websockt", QueryIdentifiers(), [], [], [],
+            "col-1", AsyncMock(), _make_ctx(), "col",
+        )
+
+        assert suggestions == []
+
+    @pytest.mark.asyncio
+    async def test_access_controlled_collection_spells_from_own_results_only(self):
+        vdb = FakeVectorDB()
+        vdb.seed_names(["SecretWebsocketProject.md"])
+        visible = _make_search_result(content="the websocket publisher sends events")
+        executor = self._executor(vdb, principals=["me@acme"])
+
+        suggestions = await executor.find_suggestions(
+            "websoket", QueryIdentifiers(), [], [visible], [],
+            "col-1", AsyncMock(), _make_ctx(), "col",
+        )
+
+        assert [s.suggestion for s in suggestions] == ["websocket"]
+        assert not any(c[0] == "list_names" for c in vdb._calls)
+
+    @pytest.mark.asyncio
+    async def test_names_are_cached_per_collection(self):
+        vdb = FakeVectorDB()
+        vdb.seed_names(["Publisher.java"])
+        executor = self._executor(vdb)
+
+        for _ in range(2):
+            await executor.find_suggestions(
+                "pubisher", QueryIdentifiers(), [], [], [],
+                "col-1", AsyncMock(), _make_ctx(), "col",
+            )
+
+        assert sum(1 for c in vdb._calls if c[0] == "list_names") == 1
