@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from airweave.domains.search.identifiers import QueryIdentifiers
 from airweave.domains.search.protocols import SearchPlanExecutorProtocol
-from airweave.domains.search.types import FilterGroup, SearchPlan, SearchResults
+from airweave.domains.search.types import FilterGroup, SearchPlan, SearchResult, SearchResults
 
 
 class FakeSearchPlanExecutor(SearchPlanExecutorProtocol):
@@ -19,6 +20,7 @@ class FakeSearchPlanExecutor(SearchPlanExecutorProtocol):
         self._sequence: list[SearchResults | Exception] = []
         self._calls: list[tuple] = []
         self._error: Exception | None = None
+        self._exact_matches: list[SearchResult] | Exception = []
 
     def seed_result(self, result: SearchResults) -> None:
         """Seed the result to return on next execute call."""
@@ -54,3 +56,23 @@ class FakeSearchPlanExecutor(SearchPlanExecutorProtocol):
                 raise item
             return item
         return self._result
+
+    def seed_exact_matches(self, matches: list[SearchResult] | Exception) -> None:
+        """Seed what find_exact_matches returns (or raises)."""
+        self._exact_matches = matches
+
+    async def find_exact_matches(
+        self,
+        identifiers: QueryIdentifiers,
+        user_filter: list[FilterGroup],
+        collection_id: str,
+        db: Any = None,
+        ctx: Any = None,
+        collection_readable_id: str = "",
+        user_principal: str | None = None,
+    ) -> list[SearchResult]:
+        """Record the call and return seeded exact matches, or raise a seeded error."""
+        self._calls.append(("find_exact_matches", identifiers, user_filter, collection_id))
+        if isinstance(self._exact_matches, Exception):
+            raise self._exact_matches
+        return self._exact_matches

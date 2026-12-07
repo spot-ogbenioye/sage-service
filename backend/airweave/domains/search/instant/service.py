@@ -2,10 +2,14 @@
 
 Converts request directly into a SearchPlan (no LLM) and executes
 via the shared SearchPlanExecutor. Emits lifecycle events.
+
+When the query names an item by identifier (a Jira key, a PR number, a GitHub
+link), that exact item is returned first. See `airweave.domains.search.identifiers`.
 """
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import TYPE_CHECKING
 
@@ -16,11 +20,16 @@ from airweave.api.context import ApiContext
 from airweave.core.events.search import SearchCompletedEvent, SearchFailedEvent, SearchTier
 from airweave.core.protocols.event_bus import EventBus
 from airweave.domains.collections.protocols import CollectionRepositoryProtocol
+from airweave.domains.search.identifiers import (
+    QueryIdentifiers,
+    extract_identifiers,
+    pin_exact_matches,
+)
 from airweave.domains.search.protocols import (
     InstantSearchServiceProtocol,
     SearchPlanExecutorProtocol,
 )
-from airweave.domains.search.types import SearchPlan, SearchQuery, SearchResults
+from airweave.domains.search.types import SearchPlan, SearchQuery, SearchResult, SearchResults
 
 if TYPE_CHECKING:
     from airweave.schemas.search_v2 import InstantSearchRequest
@@ -104,7 +113,7 @@ class InstantSearchService(InstantSearchServiceProtocol):
             retrieval_strategy=request.retrieval_strategy,
         )
 
-        results = await self._executor.execute(
+        search = self._executor.execute(
             plan=plan,
             user_filter=request.filter or [],
             collection_id=str(collection.id),
@@ -113,6 +122,25 @@ class InstantSearchService(InstantSearchServiceProtocol):
             collection_readable_id=readable_id,
             user_principal=user_principal_override,
         )
+
+        # Exact matches go first, so only the first page looks them up.
+        identifiers = extract_identifiers(request.query)
+        if identifiers.is_empty or request.offset:
+            results = await search
+        else:
+            ranked, exact = await asyncio.gather(
+                search,
+                self._find_exact_matches(
+                    identifiers,
+                    request,
+                    str(collection.id),
+                    db,
+                    ctx,
+                    readable_id,
+                    user_principal_override,
+                ),
+            )
+            results = SearchResults(results=pin_exact_matches(exact, ranked.results, request.limit))
 
         duration_ms = int((time.monotonic() - start_time) * 1000)
         await self._event_bus.publish(
@@ -127,3 +155,33 @@ class InstantSearchService(InstantSearchServiceProtocol):
         )
 
         return results
+
+    async def _find_exact_matches(
+        self,
+        identifiers: QueryIdentifiers,
+        request: InstantSearchRequest,
+        collection_id: str,
+        db: AsyncSession,
+        ctx: ApiContext,
+        readable_id: str,
+        user_principal_override: str | None,
+    ) -> list[SearchResult]:
+        """Look up the identified items; never fail the search over it."""
+        try:
+            exact = await self._executor.find_exact_matches(
+                identifiers=identifiers,
+                user_filter=request.filter or [],
+                collection_id=collection_id,
+                db=db,
+                ctx=ctx,
+                collection_readable_id=readable_id,
+                user_principal=user_principal_override,
+            )
+        except Exception as e:
+            ctx.logger.warning(f"Exact identifier lookup failed, using ranked results only: {e}")
+            return []
+        ctx.logger.info(
+            f"Exact identifier lookup collection={readable_id} "
+            f"identifiers={identifiers.model_dump()} matches={len(exact)}"
+        )
+        return exact

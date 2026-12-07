@@ -25,6 +25,7 @@ from airweave.domains.search.adapters.vector_db.vespa_config import (
     TARGET_HITS,
 )
 from airweave.domains.search.types.embeddings import QueryEmbeddings
+from airweave.domains.search.types.identifiers import IdentifierLookup
 from airweave.domains.search.types.plan import RetrievalStrategy, SearchPlan
 from airweave.domains.search.types.results import (
     CompiledQuery,
@@ -248,6 +249,45 @@ class VespaVectorDB:
         results = self._convert_hits_to_results(hits)
         return results.results
 
+    async def identifier_search(
+        self,
+        lookups: list,
+        filter_groups: list,
+        collection_id: str,
+        limit: int = 50,
+    ) -> list:
+        """Find items matching any exact-identifier lookup, without ranking."""
+        if not lookups:
+            return []
+
+        lookup_yql = " OR ".join(self._build_identifier_clause(lookup) for lookup in lookups)
+        where_parts = [
+            f"airweave_system_metadata_collection_id contains '{collection_id}'",
+            f"({lookup_yql})",
+        ]
+        filter_yql = self._filter_translator.translate(filter_groups)
+        if filter_yql:
+            where_parts.append(f"({filter_yql})")
+
+        all_schemas = ", ".join(ALL_VESPA_SCHEMAS)
+        yql = f"select * from sources {all_schemas} where {' AND '.join(where_parts)}"
+
+        try:
+            response = await asyncio.to_thread(
+                self._app.query, body={"yql": yql, "hits": limit, "offset": 0}
+            )
+        except Exception as e:
+            self._logger.error(f"[VespaVectorDB] Identifier search failed: {e}")
+            raise VectorDBError(f"Vespa identifier search failed: {e}", cause=e) from e
+
+        if not response.is_successful():
+            error_msg = getattr(response, "json", {}).get("error", str(response))
+            raise VectorDBError(f"Vespa identifier search error: {error_msg}")
+
+        hits = response.hits or []
+        self._logger.debug(f"[VespaVectorDB] Identifier search: {len(hits)} hits")
+        return self._convert_hits_to_results(hits).results
+
     async def close(self) -> None:
         """Close the Vespa connection."""
         self._logger.debug("[VespaVectorDB] Connection closed")
@@ -300,6 +340,33 @@ class VespaVectorDB:
             clauses.append(f"access_viewers contains '{escaped}'")
 
         return " OR ".join(clauses)
+
+    def _build_identifier_clause(self, lookup: IdentifierLookup) -> str:
+        """Build the YQL for one exact lookup (all of its set fields must match).
+
+        String attributes match whole values, ignoring case. The ID suffix uses the
+        `matches` regex operator, anchored at the end. The text term is matched as a
+        phrase in the indexed text, so "SPOT-481" matches only that exact sequence.
+        """
+        parts: list[str] = []
+        if lookup.entity_type:
+            parts.append(
+                f"airweave_system_metadata_entity_type contains '{_yql_single(lookup.entity_type)}'"
+            )
+        if lookup.original_entity_ids:
+            ids = " OR ".join(
+                f"airweave_system_metadata_original_entity_id contains '{_yql_single(i)}'"
+                for i in lookup.original_entity_ids
+            )
+            parts.append(f"({ids})")
+        if lookup.original_entity_id_suffix:
+            pattern = _yql_double(re.escape(lookup.original_entity_id_suffix))
+            parts.append(f'airweave_system_metadata_original_entity_id matches "{pattern}$"')
+        if lookup.text_term:
+            parts.append(f'textual_representation contains "{_yql_double(lookup.text_term)}"')
+        if not parts:
+            return "false"
+        return "(" + " AND ".join(parts) + ")"
 
     def _build_name_substring_clause(self, substring: str) -> str:
         """Build a case-insensitive substring match against the `name` attribute.
@@ -535,3 +602,13 @@ class VespaVectorDB:
             return json.loads(payload_str)
         except json.JSONDecodeError:
             return {}
+
+
+def _yql_single(value: str) -> str:
+    """Escape a value for a single-quoted YQL string literal."""
+    return value.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _yql_double(value: str) -> str:
+    """Escape a value for a double-quoted YQL string literal."""
+    return value.replace("\\", "\\\\").replace('"', '\\"')

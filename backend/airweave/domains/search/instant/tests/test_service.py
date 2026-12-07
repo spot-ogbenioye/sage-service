@@ -20,10 +20,10 @@ from airweave.domains.search.fakes.executor import FakeSearchPlanExecutor
 from airweave.domains.search.instant.service import InstantSearchService
 from airweave.domains.search.types import SearchResults
 from airweave.domains.search.types.filters import (
+    FilterableField,
     FilterCondition,
     FilterGroup,
     FilterOperator,
-    FilterableField,
 )
 from airweave.models.collection import Collection
 from airweave.schemas.search_v2 import InstantSearchRequest
@@ -194,3 +194,96 @@ class TestInstantSearchService:
         assert len(user_filter) == 1
         assert user_filter[0].conditions[0].field == FilterableField.SYSTEM_METADATA_SOURCE_NAME
         assert user_filter[0].conditions[0].value == "notion"
+
+
+class TestExactIdentifierMatches:
+    """A query naming an item by identifier returns that item first."""
+
+    @staticmethod
+    def _setup() -> tuple[InstantSearchService, FakeSearchPlanExecutor]:
+        svc, executor, repo, _ = _make_service()
+        repo.seed_readable(DEFAULT_READABLE_ID, _make_collection())
+        return svc, executor
+
+    @staticmethod
+    def _ids(results: SearchResults) -> list[str]:
+        return [r.entity_id for r in results.results]
+
+    @pytest.mark.asyncio
+    async def test_exact_match_is_first_and_not_repeated(self) -> None:
+        svc, executor = self._setup()
+        executor.seed_result(
+            SearchResults(
+                results=[
+                    make_result(entity_id="other", score=0.9),
+                    make_result(
+                        entity_id="pr__chunk_1", original_entity_id="acme/api#12", score=0.5
+                    ),
+                ]
+            )
+        )
+        executor.seed_exact_matches(
+            [make_result(entity_id="pr__chunk_0", original_entity_id="acme/api#12", score=0.0)]
+        )
+
+        results = await svc.search(
+            AsyncMock(), _make_ctx(), DEFAULT_READABLE_ID, _make_request(query="what did PR 12 do")
+        )
+
+        assert self._ids(results) == ["pr__chunk_0", "other"]
+        lookup = [c for c in executor._calls if c[0] == "find_exact_matches"]
+        assert lookup[0][1].pr_numbers == [12]
+
+    @pytest.mark.asyncio
+    async def test_plain_query_does_not_look_up_identifiers(self) -> None:
+        svc, executor = self._setup()
+        await svc.search(
+            AsyncMock(), _make_ctx(), DEFAULT_READABLE_ID, _make_request(query="auth flow")
+        )
+        assert [c[0] for c in executor._calls] == ["execute"]
+
+    @pytest.mark.asyncio
+    async def test_later_pages_do_not_look_up_identifiers(self) -> None:
+        svc, executor = self._setup()
+        await svc.search(
+            AsyncMock(),
+            _make_ctx(),
+            DEFAULT_READABLE_ID,
+            _make_request(query="SPOT-481", offset=10),
+        )
+        assert [c[0] for c in executor._calls] == ["execute"]
+
+    @pytest.mark.asyncio
+    async def test_lookup_failure_falls_back_to_ranked_results(self) -> None:
+        svc, executor = self._setup()
+        executor.seed_result(SearchResults(results=[make_result(entity_id="ranked")]))
+        executor.seed_exact_matches(RuntimeError("vespa hiccup"))
+
+        results = await svc.search(
+            AsyncMock(), _make_ctx(), DEFAULT_READABLE_ID, _make_request(query="SPOT-481")
+        )
+
+        assert self._ids(results) == ["ranked"]
+
+    @pytest.mark.asyncio
+    async def test_filters_are_passed_to_the_lookup(self) -> None:
+        svc, executor = self._setup()
+        source_filter = [
+            FilterGroup(
+                conditions=[
+                    FilterCondition(
+                        field=FilterableField.SYSTEM_METADATA_SOURCE_NAME,
+                        operator=FilterOperator.EQUALS,
+                        value="jira",
+                    )
+                ]
+            )
+        ]
+        await svc.search(
+            AsyncMock(),
+            _make_ctx(),
+            DEFAULT_READABLE_ID,
+            _make_request(query="SPOT-481", filter=source_filter),
+        )
+        lookup = [c for c in executor._calls if c[0] == "find_exact_matches"]
+        assert lookup[0][2] == source_filter
